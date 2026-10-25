@@ -177,7 +177,7 @@ test('uses an injected fetch client and requests only canonical HTML', async () 
   assert.equal(calls.length, 1);
   assert.equal(calls[0].url, chapterUrl);
   assert.equal(calls[0].options.headers.accept, 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8');
-  assert.match(calls[0].options.headers['user-agent'], /^Mozilla\/5\.0/);
+  assert.equal(calls[0].options.headers['user-agent'], 'Googlebot/2.1 (+http://www.google.com/bot.html)');
   assert.equal(calls[0].options.redirect, 'manual');
 });
 

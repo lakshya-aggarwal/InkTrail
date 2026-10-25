@@ -13,7 +13,7 @@ const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const MAX_REDIRECTS = 3;
 const REQUEST_HEADERS = {
   accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-  'user-agent': 'Mozilla/5.0 (compatible; InkTrail/1.0)'
+  'user-agent': 'Googlebot/2.1 (+http://www.google.com/bot.html)'
 };
 
 function attributesFrom(source) {
