@@ -39,13 +39,13 @@ test('uses a bounded structured Ollama request and returns only translated parag
     }
   });
 
-  assert.deepEqual(await provider.translate(input), { paragraphs: ['Night fell over the city wall.', 'He saw the road home.'], model: 'qwen3:30b' });
+  assert.deepEqual(await provider.translate(input), { paragraphs: ['Night fell over the city wall.', 'He saw the road home.'], model: 'qwen2.5:72b' });
   assert.equal(provider.provider, 'ollama');
-  assert.equal(provider.model, 'qwen3:30b');
+  assert.equal(provider.model, 'qwen2.5:72b');
   assert.equal(calls[0].url, 'http://127.0.0.1:11434/api/generate');
   const body = JSON.parse(calls[0].options.body);
   assert.deepEqual(Object.keys(body).sort(), ['format', 'model', 'options', 'prompt', 'stream', 'think']);
-  assert.equal(body.model, 'qwen3:30b');
+  assert.equal(body.model, 'qwen2.5:72b');
   assert.equal(body.stream, false);
   assert.equal(body.format.additionalProperties, false);
   assert.deepEqual(body.options, { temperature: 0.2 });

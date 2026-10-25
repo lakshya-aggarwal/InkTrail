@@ -1,7 +1,7 @@
 import { TranslationProviderError } from '../domain/errors.js';
 
 const DEFAULT_ENDPOINT = 'http://127.0.0.1:11434';
-const MODEL = 'qwen3:30b';
+const MODEL = 'qwen2.5:72b';
 const DEFAULT_TIMEOUT_MS = 300_000;
 const MAX_TIMEOUT_MS = 300_000;
 const MAX_SOURCE_CHARS = 64_000;
