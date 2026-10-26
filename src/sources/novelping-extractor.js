@@ -99,6 +99,14 @@ function optionalMetadataValue(html, dataAttribute, fieldName) {
   return values[0];
 }
 
+function titleFallbackEvidence(html) {
+  const titles = [...html.matchAll(/<title\b[^>]*>([\s\S]*?)<\/title\s*>/gi)].map((match) => textFromHtml(match[1])).filter(Boolean);
+  if (titles.length !== 1) return null;
+  const match = titles[0].match(/^(.+?)\s(?:-|\u2013)\sChapter\s+([1-9]\d*)\s+(.+?)\s+\|\s+NovelPing$/i);
+  if (!match) return null;
+  return { novelTitle: match[1], chapterNumber: match[2], chapterTitle: match[3] };
+}
+
 function evidenceHash(evidence) {
   return createHash('sha256').update(JSON.stringify({
     canonicalNovelPingUrl: evidence.canonicalNovelPingUrl,
@@ -234,7 +242,9 @@ export function parseNovelPingEvidenceHtml(html, sourceUrl) {
   if (typeof html !== 'string') throw new ValidationError('NovelPing source HTML must be text');
 
   const visibleHtml = renderedHtml(html);
-  const chapterNumberText = requireOneMetadataValue(visibleHtml, 'data-chapter-number', 'chapter number');
+  const hasStructuredMetadata = ['data-chapter-number', 'data-novel-title', 'data-chapter-title'].some((attribute) => metadataValues(visibleHtml, attribute).length > 0);
+  const fallback = hasStructuredMetadata ? null : titleFallbackEvidence(visibleHtml);
+  const chapterNumberText = fallback?.chapterNumber ?? requireOneMetadataValue(visibleHtml, 'data-chapter-number', 'chapter number');
   if (!/^[1-9]\d*$/.test(chapterNumberText)) throw new ValidationError('NovelPing source HTML has an invalid chapter number');
   const chapterNumber = Number.parseInt(chapterNumberText, 10);
   const urlChapterNumber = Number.parseInt(canonicalNovelPingUrl.match(/\/chapter-([1-9]\d*)/)?.[1] ?? '', 10);
@@ -244,13 +254,13 @@ export function parseNovelPingEvidenceHtml(html, sourceUrl) {
 
   const evidence = {
     canonicalNovelPingUrl,
-    novelTitle: normalizeResolutionText(requireOneMetadataValue(visibleHtml, 'data-novel-title', 'novel title')),
+    novelTitle: normalizeResolutionText(fallback?.novelTitle ?? requireOneMetadataValue(visibleHtml, 'data-novel-title', 'novel title')),
     author: null,
     chapterNumber,
-    chapterTitle: normalizeResolutionText(requireOneMetadataValue(visibleHtml, 'data-chapter-title', 'chapter title')),
+    chapterTitle: normalizeResolutionText(fallback?.chapterTitle ?? requireOneMetadataValue(visibleHtml, 'data-chapter-title', 'chapter title')),
     extractorVersion: RESOLVER_VERSION
   };
-  const author = optionalMetadataValue(visibleHtml, 'data-novel-author', 'novel author');
+  const author = fallback ? null : optionalMetadataValue(visibleHtml, 'data-novel-author', 'novel author');
   evidence.author = author === null ? null : normalizeResolutionText(author);
   if (!evidence.novelTitle || !evidence.chapterTitle || (author !== null && !evidence.author)) {
     throw new ValidationError('NovelPing source HTML has invalid normalized metadata');

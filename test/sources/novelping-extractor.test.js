@@ -39,6 +39,14 @@ test('extracts only normalized metadata and a deterministic evidence hash from t
   assert.equal(JSON.stringify(evidence).includes('Translated prose'), false);
 });
 
+test('uses a strict document-title fallback when current NovelPing pages omit structured metadata', () => {
+  const evidence = parseNovelPingEvidenceHtml('<title>Nine Star Hegemon Body Arts \u2013 Chapter 1 Memories of a Pill God | NovelPing</title>', 'https://novelping.com/book/nine-star-hegemon-body-arts/chapter-1');
+  assert.equal(evidence.novelTitle, 'nine star hegemon body arts');
+  assert.equal(evidence.chapterNumber, 1);
+  assert.equal(evidence.chapterTitle, 'memories of a pill god');
+  assert.match(evidence.evidenceHash, /^[a-f\d]{64}$/);
+});
+
 test('rejects missing, ambiguous, invalid, and URL-mismatched metadata', () => {
   for (const html of [
     '<span data-novel-title>Novel</span><h1 data-chapter-number="2491">Title</h1>',
