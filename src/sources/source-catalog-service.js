@@ -37,7 +37,7 @@ function withinTransaction(database, action) {
   }
 }
 
-export function createSourceCatalogService({ database, repositories, catalogAdapter }) {
+export function createSourceCatalogService({ database, repositories, catalogAdapter = null, adapterRegistry = null }) {
   if (typeof repositories.sourceIdentities?.findOwnerNovelIdByCanonicalBookUrl !== 'function') {
     throw new ValidationError('source identity repository is required');
   }
@@ -47,18 +47,20 @@ export function createSourceCatalogService({ database, repositories, catalogAdap
     const normalizedNovelId = requireText(novelId, 'novelId');
     const normalizedBookUrl = requireText(bookUrl, 'bookUrl');
     const novel = repositories.novels.getNovel(normalizedNovelId);
-    const fetched = await catalogAdapter.fetchCatalog(normalizedBookUrl);
+    const adapter = adapterRegistry?.getCatalogAdapter(normalizedBookUrl) ?? catalogAdapter;
+    if (!adapter || typeof adapter.fetchCatalog !== 'function') throw new ValidationError('unsupported source book URL');
+    const fetched = await adapter.fetchCatalog(normalizedBookUrl);
     const entries = canonicalEntries(fetched.entries);
     const contentSha256 = catalogContentSha256(entries);
 
     return withinTransaction(database, () => {
       const identityOwnerNovelId = repositories.sourceIdentities.findOwnerNovelIdByCanonicalBookUrl(fetched.canonicalBookUrl);
       if (identityOwnerNovelId && identityOwnerNovelId !== normalizedNovelId) {
-        throw new ConflictError('Kujiang source identity belongs to another novel');
+        throw new ConflictError('source identity belongs to another novel');
       }
       const existingSources = repositories.sources.listNovelSourcesForSite({ novelId: normalizedNovelId, site: fetched.site });
       if (existingSources.some((source) => source.normalizedUrl !== fetched.canonicalBookUrl)) {
-        throw new ConflictError('novel already has a different Kujiang book source');
+        throw new ConflictError('novel already has a different source book for this provider');
       }
       const source = repositories.sources.createOrGetNovelSource({
         novelId: normalizedNovelId,

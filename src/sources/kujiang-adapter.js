@@ -629,6 +629,9 @@ export function createKujiangAdapter({
     supports(sourceUrl) {
       return canonicalizeKujiangUrl(sourceUrl) !== null;
     },
+    supportsCatalog(bookUrl) {
+      return canonicalizeKujiangBookUrl(bookUrl) !== null;
+    },
     async fetchChapter(sourceUrl) {
       const normalizedUrl = canonicalizeKujiangUrl(sourceUrl);
       if (!normalizedUrl) {
@@ -658,6 +661,7 @@ export function createKujiangAdapter({
         if (!entry) continue;
         candidates.push({
           id: identity.canonicalBookUrl,
+        adapter: 'kujiang-catalog-v1',
           site: catalog.site,
           canonicalBookUrl: catalog.canonicalBookUrl,
           externalNovelId: catalog.externalNovelId,

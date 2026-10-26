@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { ConflictError, NotFoundError, ValidationError } from '../domain/errors.js';
 import { normalizeKujiangCandidateIdentity } from './kujiang-adapter.js';
+import { normalizeIqiyiCandidateIdentity } from './iqiyi-adapter.js';
 
-const SITE = 'kujiang';
 const MAX_IDENTITIES_PER_NOVEL = 4;
 
 function requireObject(value) {
@@ -32,8 +32,14 @@ function toIdentity(row) {
 
 function normalizedIdentity(input) {
   const value = requireObject(input);
-  const identity = normalizeKujiangCandidateIdentity(value);
+  let identity;
+  try {
+    identity = normalizeKujiangCandidateIdentity(value);
+  } catch {
+    identity = normalizeIqiyiCandidateIdentity(value);
+  }
   return {
+    site: identity.site ?? 'kujiang',
     canonicalBookUrl: identity.canonicalBookUrl,
     novelTitle: identity.novelTitle,
     novelTitleAliases: identity.novelTitleAliases,
@@ -79,7 +85,8 @@ export function createSourceIdentityRepository(database, clock) {
     },
 
     listCandidateIdentities(novelId) {
-      return list(novelId).map(({ canonicalBookUrl, novelTitle, novelTitleAliases, author, authorAliases, chapterTitleAliases }) => ({
+      return list(novelId).map(({ site, canonicalBookUrl, novelTitle, novelTitleAliases, author, authorAliases, chapterTitleAliases }) => ({
+        site,
         bookUrl: canonicalBookUrl,
         novelTitle,
         novelTitleAliases,
@@ -98,7 +105,7 @@ export function createSourceIdentityRepository(database, clock) {
         if (existing.novel_id !== novelId) throw new ConflictError('source identity already belongs to another novel');
         throw new ConflictError('source identity already exists for novel');
       }
-      const sourceOwner = sourceByCanonicalBookUrl.get(SITE, identity.canonicalBookUrl);
+      const sourceOwner = sourceByCanonicalBookUrl.get(identity.site, identity.canonicalBookUrl);
       if (sourceOwner && sourceOwner.novel_id !== novelId) {
         throw new ConflictError('source identity already belongs to another novel');
       }
@@ -108,7 +115,7 @@ export function createSourceIdentityRepository(database, clock) {
       const created = {
         id: randomUUID(),
         novelId,
-        site: SITE,
+        site: identity.site,
         canonicalBookUrl: identity.canonicalBookUrl,
         novelTitle: identity.novelTitle,
         author: identity.author,

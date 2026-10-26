@@ -15,7 +15,7 @@ function requireText(value, name) {
 function safeCandidate(candidate, scored) {
   return {
     id: scored.candidateId,
-    adapter: 'kujiang-catalog-v1',
+    adapter: candidate.adapter ?? 'kujiang-catalog-v1',
     site: candidate.site,
     canonicalSourceIdentity: candidate.canonicalBookUrl,
     contentSha256: catalogContentSha256(candidate.catalog.entries),
@@ -106,9 +106,11 @@ export function createSourceResolutionService({ database, repositories, novelPin
       const resolution = Promise.resolve().then(async () => {
         let candidates;
         try {
-          const adapters = catalogAdapterFactory === null
+          const configuredAdapters = catalogAdapterFactory === null
             ? catalogAdapters
-            : [catalogAdapterFactory(repositories.sourceIdentities.listCandidateIdentities(novelId))];
+            : catalogAdapterFactory(repositories.sourceIdentities.listCandidateIdentities(novelId));
+          const adapters = Array.isArray(configuredAdapters) ? configuredAdapters : [configuredAdapters];
+          if (adapters.some((adapter) => typeof adapter?.discoverCatalogCandidates !== 'function')) throw new ValidationError('catalog adapters must provide candidate discovery');
           candidates = (await Promise.all(adapters.map((adapter) => adapter.discoverCatalogCandidates(evidence, evidence.chapterNumber)))).flat();
         } catch (error) {
           return persistTerminal({

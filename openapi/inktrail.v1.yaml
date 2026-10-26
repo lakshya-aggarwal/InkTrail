@@ -180,7 +180,7 @@ paths:
       - $ref: '#/components/parameters/NovelId'
     get:
       operationId: listSourceCatalogs
-      summary: List immutable Kujiang source catalogs with import progress
+      summary: List immutable supported-source catalogs with import progress
       responses:
         '200':
           description: Source catalog snapshots, newest first
@@ -200,7 +200,7 @@ paths:
           $ref: '#/components/responses/NotFound'
     post:
       operationId: discoverSourceCatalog
-      summary: Discover and persist one canonical Kujiang catalog without importing chapters
+      summary: Discover and persist one canonical supported-source catalog without importing chapters
       requestBody:
         required: true
         content:
@@ -255,7 +255,7 @@ paths:
       - $ref: '#/components/parameters/NovelId'
     get:
       operationId: listSourceIdentities
-      summary: List up to four vetted Kujiang source identities for a novel
+      summary: List up to four vetted source identities for a novel
       responses:
         '200':
           description: Source identities in creation order
@@ -276,7 +276,7 @@ paths:
           $ref: '#/components/responses/NotFound'
     post:
       operationId: createSourceIdentity
-      summary: Add one vetted Kujiang source identity for a novel
+      summary: Add one vetted source identity for a novel
       requestBody:
         required: true
         content:
@@ -959,8 +959,7 @@ components:
         sourceUrl:
           type: string
           format: uri
-          description: Kujiang chapter URL using HTTPS and the exact `/book/<positive-book-id>/<positive-chapter-id>` path. Query strings and fragments are discarded during canonicalization.
-          pattern: '^https://www\.kujiang\.com/book/[1-9][0-9]*/[1-9][0-9]*(?:[?#].*)?$'
+          description: Supported HTTPS source chapter URL. Kujiang query strings and fragments are discarded during canonicalization.
           example: https://www.kujiang.com/book/9/906595
         chapterNumber:
           type: integer
@@ -973,8 +972,7 @@ components:
         bookUrl:
           type: string
           format: uri
-          description: Canonical HTTPS Kujiang book URL using the exact `/book/<positive-book-id>` path without a query string or fragment.
-          pattern: '^https://www\.kujiang\.com/book/[1-9][0-9]*$'
+          description: Supported HTTPS source book URL. iQiyi detail, catalog, and reader links canonicalize to its detail URL.
           example: https://www.kujiang.com/book/9
     SourceCatalog:
       type: object
@@ -985,7 +983,7 @@ components:
           format: uuid
         site:
           type: string
-          enum: [kujiang]
+          enum: [kujiang, iqiyi]
         canonicalBookUrl:
           type: string
           format: uri
@@ -1037,13 +1035,12 @@ components:
         bookUrl:
           type: string
           format: uri
-          description: Canonical HTTPS Kujiang book URL using the exact `/book/<positive-book-id>` path without a query string or fragment.
-          pattern: '^https://www\.kujiang\.com/book/[1-9][0-9]*$'
+          description: Canonical HTTPS source book URL from a supported provider.
           example: https://www.kujiang.com/book/9
         novelTitle:
           type: string
           minLength: 1
-          description: Primary source-novel title, normally the Chinese title published by Kujiang.
+          description: Primary source-novel title, normally the Chinese title published by the source provider.
         novelTitleAliases:
           type: array
           items:
@@ -1065,7 +1062,7 @@ components:
             items:
               type: string
               minLength: 1
-          description: Map from a positive Kujiang external chapter ID to declared title aliases. Keys must be positive decimal IDs.
+          description: Map from a provider chapter ID to declared title aliases. Keys use the selected provider's canonical chapter ID.
     SourceIdentity:
       type: object
       required: [id, site, canonicalBookUrl, novelTitle, novelTitleAliases, author, authorAliases, chapterTitleAliases, createdAt]
@@ -1075,7 +1072,7 @@ components:
           format: uuid
         site:
           type: string
-          enum: [kujiang]
+          enum: [kujiang, iqiyi]
         canonicalBookUrl:
           type: string
           format: uri

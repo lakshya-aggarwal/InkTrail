@@ -19,6 +19,7 @@ import { createProgressRepository } from './reading/progress-repository.js';
 import { createLibraryService } from './services/library-service.js';
 import { createAdapterRegistry } from './sources/adapter-registry.js';
 import { createKujiangAdapter } from './sources/kujiang-adapter.js';
+import { createIqiyiAdapter } from './sources/iqiyi-adapter.js';
 import { createSourceImportService } from './sources/source-import-service.js';
 import { createSourceIdentityRepository } from './sources/source-identity-repository.js';
 import { createSourceCatalogRepository } from './sources/source-catalog-repository.js';
@@ -78,19 +79,23 @@ export async function createApp({ databasePath, exportRoot = join(dirname(databa
     throw error;
   }
   const kujiangAdapter = createKujiangAdapter({ fetch });
-  const adapterRegistry = createAdapterRegistry([kujiangAdapter]);
+  const iqiyiAdapter = createIqiyiAdapter({ fetch });
+  const adapterRegistry = createAdapterRegistry([kujiangAdapter, iqiyiAdapter]);
   const sourceImportService = createSourceImportService({
     database,
     repositories,
     adapterRegistry,
     clock
   });
-  const sourceCatalogService = createSourceCatalogService({ database, repositories, catalogAdapter: kujiangAdapter });
+  const sourceCatalogService = createSourceCatalogService({ database, repositories, adapterRegistry });
   const sourceResolutionService = createSourceResolutionService({
     database,
     repositories,
     novelPingExtractor,
-    catalogAdapterFactory: (candidateIdentities) => createKujiangAdapter({ fetch, candidateIdentities })
+    catalogAdapterFactory: (candidateIdentities) => [
+      createKujiangAdapter({ fetch, candidateIdentities: candidateIdentities.filter((identity) => identity.site === 'kujiang') }),
+      createIqiyiAdapter({ fetch, candidateIdentities: candidateIdentities.filter((identity) => identity.site === 'iqiyi') })
+    ]
   });
   const translationService = createTranslationService({ database, repositories, provider: translationProvider });
   const epubBuilder = createEpubBuilder({ exports: repositories.exports, exportRoot: exports, writeArchive: archiveWriter });

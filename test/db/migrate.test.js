@@ -104,7 +104,7 @@ test('migrations are recorded once and source foreign keys are enforced', () => 
   migrate(database);
   migrate(database);
 
-  assert.equal(database.prepare('select count(*) as count from schema_migrations').get().count, 17);
+  assert.equal(database.prepare('select count(*) as count from schema_migrations').get().count, 18);
   assert.throws(() => database.prepare('insert into chapters (id, novel_id, chapter_number, title, created_at) values (?, ?, ?, ?, ?)').run('chapter-a', 'missing-novel', 1, 'One', '2026-10-11T00:00:00.000Z'));
   assert.throws(() => database.prepare(`
     insert into novel_sources (id, novel_id, site, external_novel_id, source_url, normalized_url, selected_at, created_at)
@@ -209,7 +209,7 @@ test('source identity ownership triggers reject direct cross-novel Kujiang write
     values (?, ?, 'kujiang', ?, ?, ?, ?, ?)
   `);
 
-  assert.throws(() => insertSource.run('source-b', 'novel-b', '9', 'https://www.kujiang.com/book/9', 'https://www.kujiang.com/book/9', now, now), /Kujiang source identity belongs to another novel/);
+  assert.throws(() => insertSource.run('source-b', 'novel-b', '9', 'https://www.kujiang.com/book/9', 'https://www.kujiang.com/book/9', now, now), /source identity belongs to another novel/);
   insertSource.run('source-identity-a', 'novel-a', '9', 'https://www.kujiang.com/book/9', 'https://www.kujiang.com/book/9', now, now);
   insertSource.run('source-a', 'novel-a', '10', 'https://www.kujiang.com/book/10', 'https://www.kujiang.com/book/10', now, now);
   assert.throws(() => database.prepare(`
@@ -217,13 +217,13 @@ test('source identity ownership triggers reject direct cross-novel Kujiang write
       id, novel_id, site, canonical_book_url, novel_title, novel_title_aliases_json,
       author, author_aliases_json, chapter_title_aliases_json, created_at
     ) values ('identity-b', 'novel-b', 'kujiang', 'https://www.kujiang.com/book/10', 'B', '[]', null, '[]', '{}', ?)
-  `).run(now), /Kujiang source already belongs to another novel/);
+  `).run(now), /source already belongs to another novel/);
 
   const identityOwnerUpdate = database.prepare("update source_identities set novel_id = 'novel-b' where id = 'identity-a'");
   const sourceOwnerUpdate = database.prepare("update novel_sources set novel_id = 'novel-b' where id = 'source-identity-a'");
 
-  assert.throws(() => identityOwnerUpdate.run(), /Kujiang source already belongs to another novel/);
-  assert.throws(() => sourceOwnerUpdate.run(), /Kujiang source identity belongs to another novel/);
+  assert.throws(() => identityOwnerUpdate.run(), /source already belongs to another novel/);
+  assert.throws(() => sourceOwnerUpdate.run(), /source identity belongs to another novel/);
   assert.equal(database.prepare("select novel_id from source_identities where id = 'identity-a'").get().novel_id, 'novel-a');
   assert.equal(database.prepare("select novel_id from novel_sources where id = 'source-identity-a'").get().novel_id, 'novel-a');
 });
@@ -324,8 +324,8 @@ test('version 14 databases gain Kujiang source ownership update guards through m
 
   assert.equal(database.prepare('select count(*) as count from schema_migrations where version = 14').get().count, 1);
   assert.equal(database.prepare('select count(*) as count from schema_migrations where version = 15').get().count, 1);
-  assert.throws(() => database.prepare("update source_identities set novel_id = 'novel-b' where id = 'identity-a'").run(), /Kujiang source already belongs to another novel/);
-  assert.throws(() => database.prepare("update novel_sources set novel_id = 'novel-b' where id = 'source-a'").run(), /Kujiang source identity belongs to another novel/);
+  assert.throws(() => database.prepare("update source_identities set novel_id = 'novel-b' where id = 'identity-a'").run(), /source already belongs to another novel/);
+  assert.throws(() => database.prepare("update novel_sources set novel_id = 'novel-b' where id = 'source-a'").run(), /source identity belongs to another novel/);
   assert.equal(database.prepare("select novel_id from source_identities where id = 'identity-a'").get().novel_id, 'novel-a');
   assert.equal(database.prepare("select novel_id from novel_sources where id = 'source-a'").get().novel_id, 'novel-a');
 });

@@ -1,6 +1,6 @@
 import { ValidationError } from '../domain/errors.js';
 
-export const RESOLVER_VERSION = 'novelping-kujiang-v1';
+export const RESOLVER_VERSION = 'novelping-multisource-v2';
 const WEIGHTS = Object.freeze({ chapterNumber: 40, novelTitle: 30, chapterTitle: 25, author: 5 });
 const ACCEPTANCE_THRESHOLD = 95;
 const UNIQUE_WINNER_MARGIN = 5;

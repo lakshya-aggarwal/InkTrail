@@ -21,7 +21,7 @@ function evidenceFor(novelPingUrl, novelTitle = 'return of the war god') {
     author: null,
     chapterNumber: 2,
     chapterTitle: 'lamp fire',
-    extractorVersion: 'novelping-kujiang-v1',
+    extractorVersion: 'novelping-multisource-v2',
     evidenceHash: createHash('sha256').update(novelPingUrl).digest('hex')
   };
 }

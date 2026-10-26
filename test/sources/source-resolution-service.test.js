@@ -18,7 +18,7 @@ const evidence = Object.freeze({
   author: null,
   chapterNumber: 2,
   chapterTitle: 'lamp fire',
-  extractorVersion: 'novelping-kujiang-v1',
+  extractorVersion: 'novelping-multisource-v2',
   evidenceHash: createHash('sha256').update('evidence').digest('hex')
 });
 

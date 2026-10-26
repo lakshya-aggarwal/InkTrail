@@ -256,7 +256,7 @@ function renderSourceCatalog(catalog, detail, job) {
     return;
   }
   sourceCatalog.hidden = false;
-  sourceCatalogStatus.textContent = `Kujiang catalog ready: ${catalog.entryCount} source chapters, ${catalog.importedEntryCount} imported.`;
+  sourceCatalogStatus.textContent = `${catalog.site === 'iqiyi' ? 'iQiyi' : 'Kujiang'} catalog ready: ${catalog.entryCount} source chapters, ${catalog.importedEntryCount} imported.`;
   const complete = catalog.importedEntryCount >= catalog.entryCount;
   const importedFromResolution = workspaceResolution?.catalogId === catalog.id;
   importSourceCatalog.hidden = importedFromResolution;
@@ -717,7 +717,7 @@ sourceCatalogForm.addEventListener('submit', async (event) => {
     discoverSourceCatalog.disabled = true;
     clearWorkspaceStatus();
     sourceBookUrl.value = bookUrl;
-    setWorkspaceStatus('Discovering the complete Kujiang catalog. Large novels can take up to five minutes.');
+    setWorkspaceStatus('Discovering the complete source catalog. Large novels can take up to five minutes.');
     await request(`/api/v1/novels/${encodeURIComponent(novelId)}/source-catalogs`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },

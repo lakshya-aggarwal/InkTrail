@@ -39,12 +39,38 @@ test('stores normalized, novel-scoped Kujiang identities and returns adapter-saf
 
   assert.equal(created.canonicalBookUrl, 'https://www.kujiang.com/book/9');
   assert.deepEqual(repositories.identities.listCandidateIdentities(novel.id), [{
+    site: 'kujiang',
     bookUrl: 'https://www.kujiang.com/book/9',
     novelTitle: '小说 9',
     novelTitleAliases: ['novel 9'],
     author: '作者',
     authorAliases: ['author'],
     chapterTitleAliases: { '101': ['chapter one'] }
+  }]);
+});
+
+test('stores an iQiyi identity and preserves its opaque chapter alias key', (t) => {
+  const repositories = createRepositories();
+  t.after(() => repositories.database.close());
+  const novel = repositories.novels.createNovel({ title: 'Nine Star Hegemon Body Arts' });
+
+  const created = repositories.identities.create({
+    novelId: novel.id,
+    bookUrl: 'https://wenxue.iqiyi.com/book/reader-18l2h07jzl-18l1pvqx7b.html',
+    novelTitle: '九星霸体诀',
+    novelTitleAliases: ['nine star hegemon body arts'],
+    chapterTitleAliases: { '18l1pvqx7b': ['memories of a pill god'] }
+  });
+
+  assert.equal(created.site, 'iqiyi');
+  assert.deepEqual(repositories.identities.listCandidateIdentities(novel.id), [{
+    site: 'iqiyi',
+    bookUrl: 'https://wenxue.iqiyi.com/book/detail-18l2h07jzl.html',
+    novelTitle: '九星霸体诀',
+    novelTitleAliases: ['nine star hegemon body arts'],
+    author: null,
+    authorAliases: [],
+    chapterTitleAliases: { '18l1pvqx7b': ['memories of a pill god'] }
   }]);
 });
 

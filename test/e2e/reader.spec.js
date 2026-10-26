@@ -140,7 +140,7 @@ async function switchToFreshSourceWorkspace(page, { targetNovelId }) {
   await page.locator(`[data-novel-id="${targetNovelId}"]`).click();
   await catalogsLoaded;
   await expect(page).toHaveURL(new RegExp(`\\?novel=${targetNovelId}&chapter=1$`));
-  await expect(page.getByLabel('Add Kujiang source')).toBeEnabled();
+  await expect(page.getByLabel('Add Chinese source')).toBeEnabled();
   await expect(page.locator('#workspace-status')).toHaveText('');
   await expect(page.locator('#source-catalog')).toBeHidden();
   await expect(page.locator('#source-import-job')).toBeHidden();
@@ -201,7 +201,7 @@ async function expectStaleWorkspaceActionToLeaveTargetUntouched(page, heldAction
     await expect(page.locator('#workspace-status')).toHaveText('');
     await expect(page.locator('#source-catalog')).toBeHidden();
     await expect(page.locator('#source-import-job')).toBeHidden();
-    await expect(page.getByLabel('Add Kujiang source')).toBeEnabled();
+    await expect(page.getByLabel('Add Chinese source')).toBeEnabled();
     await expect(page.locator('#import-source-catalog')).toBeEnabled();
     await expect(page.locator('#source-import-job-control')).toBeEnabled();
     expect(refreshes).toEqual([]);
@@ -905,17 +905,17 @@ test('workspace discovers and controls a source catalog without interrupting rea
   expect(local.ok(), await local.text()).toBeTruthy();
   await page.goto(`/?novel=${novelBody.id}&chapter=10`);
 
-  await expect(page.getByLabel('Add Kujiang source')).toBeVisible();
+  await expect(page.getByLabel('Add Chinese source')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Import source chapters' })).toBeHidden();
   await expect(page.request.get(`/api/v1/jobs?novelId=${novelBody.id}`).then((response) => response.json())).resolves.toEqual({ items: [] });
 
   const discovery = page.waitForResponse((response) => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/source-catalogs'));
-  await page.getByLabel('Add Kujiang source').fill(`https://www.kujiang.com/book/${bookId}/${chapterId}`);
+  await page.getByLabel('Add Chinese source').fill(`https://www.kujiang.com/book/${bookId}/${chapterId}`);
   await page.getByRole('button', { name: 'Discover source' }).click();
   const discoveryRequest = await discovery;
   expect(discoveryRequest.status()).toBe(201);
   expect(discoveryRequest.request().postDataJSON()).toEqual({ bookUrl: `https://www.kujiang.com/book/${bookId}` });
-  await expect(page.getByLabel('Add Kujiang source')).toHaveValue(`https://www.kujiang.com/book/${bookId}`);
+  await expect(page.getByLabel('Add Chinese source')).toHaveValue(`https://www.kujiang.com/book/${bookId}`);
   await expect(page.locator('#source-catalog-status')).toHaveText('Kujiang catalog ready: 1 source chapters, 0 imported.');
   await expect(page.locator('#workspace-status')).toHaveText('Source catalog saved. Import starts only when you choose it.');
   await expect(page.request.get(`/api/v1/jobs?novelId=${novelBody.id}`).then((response) => response.json())).resolves.toEqual({ items: [] });
@@ -953,14 +953,14 @@ for (const [name, sourceBookPrefix, errorMessage] of [
     });
     await installWorkspaceActionSettlementObserver(page);
     await page.goto(`/?novel=${sourceNovelId}&chapter=1`);
-    await expect(page.getByLabel('Add Kujiang source')).toBeVisible();
+    await expect(page.getByLabel('Add Chinese source')).toBeVisible();
     const held = await holdWorkspaceAction(
       page,
       (request) => request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/source-catalogs'),
       { errorMessage }
     );
 
-    await page.getByLabel('Add Kujiang source').fill(`https://www.kujiang.com/book/${sourceBookId}`);
+    await page.getByLabel('Add Chinese source').fill(`https://www.kujiang.com/book/${sourceBookId}`);
     await page.getByRole('button', { name: 'Discover source' }).click();
     expect((await held.arrived).status).toBe(errorMessage ? 502 : 201);
     await switchToFreshSourceWorkspace(page, { targetNovelId });

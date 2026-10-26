@@ -109,7 +109,7 @@ test('source catalog discovery rejects a Kujiang book reserved by another novel 
   assert.equal(identity.status, 201);
   assert.deepEqual(rejected, {
     status: 409,
-    body: { error: { code: 'conflict', message: 'Kujiang source identity belongs to another novel', retryable: false } }
+    body: { error: { code: 'conflict', message: 'source identity belongs to another novel', retryable: false } }
   });
   assert.deepEqual(catalogs.body.items, []);
 });

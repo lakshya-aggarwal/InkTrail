@@ -72,7 +72,7 @@ function attemptInput(overrides = {}) {
     canonicalNovelPingUrl: 'https://novelping.com/book/return-of-the-war-god/chapter-2491-shen-guanghai',
     evidenceJson: '{"chapterNumber":2491}',
     evidenceHash: digest('e'),
-    resolverVersion: 'novelping-kujiang-v1',
+    resolverVersion: 'novelping-multisource-v2',
     state: 'unresolved',
     errorCode: 'resolution_unverified',
     candidates: [candidate()],

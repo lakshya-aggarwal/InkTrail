@@ -33,8 +33,8 @@ test('extracts only normalized metadata and a deterministic evidence hash from t
     author: 'tian can tu dou',
     chapterNumber: 2491,
     chapterTitle: 'shen guanghai',
-    extractorVersion: 'novelping-kujiang-v1',
-    evidenceHash: '757920810c9527f38730e979eb7a1fd2d5226349c7367ed4c59e02ae45495f25'
+    extractorVersion: 'novelping-multisource-v2',
+    evidenceHash: 'd503b69b6d9f5de1118f4da9c294780ce4af31b72a213171be0986a92b268650'
   });
   assert.equal(JSON.stringify(evidence).includes('Translated prose'), false);
 });
