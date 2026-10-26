@@ -16,6 +16,7 @@ const feedbackReason = document.querySelector('#feedback-reason');
 const feedbackStatus = document.querySelector('#feedback-status');
 const readerStatus = document.querySelector('#reader-status');
 const workspace = document.querySelector('#translation-workspace');
+const workspaceTitle = document.querySelector('#workspace-title');
 const workspaceForm = document.querySelector('#workspace-form');
 const workspaceFrom = document.querySelector('#workspace-from');
 const workspaceTo = document.querySelector('#workspace-to');
@@ -197,7 +198,7 @@ function rangeSelection() {
 }
 
 function workspaceStillSelected(novelId, token) {
-  return workspaceToken === token && currentChapter?.novelId === novelId;
+  return workspaceToken === token && readerState()?.novelId === novelId;
 }
 
 async function refreshTranslationModels(novelId, token = workspaceToken) {
@@ -397,6 +398,10 @@ async function refreshWorkspace(novelId, token = workspaceToken) {
     renderWorkspaceJob(translationJob);
     renderWorkspaceExport(exportItem, novelId);
     renderSourceCatalog(currentCatalog, detail, sourceImport);
+    if (!currentChapter && currentCatalog?.importedEntryCount > 0) {
+      await showChapter(novelId, 1);
+      return;
+    }
     const progressChanged = currentCatalog && (workspaceCatalogProgress?.id !== currentCatalog.id || workspaceCatalogProgress.importedEntryCount !== currentCatalog.importedEntryCount);
     workspaceCatalogProgress = currentCatalog && { id: currentCatalog.id, importedEntryCount: currentCatalog.importedEntryCount };
     if (progressChanged) void refreshCurrentChapterNavigation(novelId, token).catch(() => {});
@@ -412,11 +417,12 @@ async function refreshWorkspace(novelId, token = workspaceToken) {
   }
 }
 
-function showWorkspace(chapter) {
+function showWorkspace(chapter, { setup = false } = {}) {
   workspaceToken += 1;
   const token = workspaceToken;
   stopWorkspacePolling();
   workspace.hidden = false;
+  workspaceTitle.textContent = setup ? 'Set up this novel' : 'Continue this novel';
   workspaceForm.hidden = !chapter.hasSourceProvenance;
   sourceCatalogForm.hidden = !chapter.hasSourceProvenance;
   workspaceFrom.value = String(chapter.chapterNumber);
@@ -431,7 +437,7 @@ function showWorkspace(chapter) {
   importSourceCatalog.disabled = false;
   sourceImportJobControl.disabled = false;
   resolveSource.disabled = false;
-  showSourceChapterImport(chapter.nextChapterNumber === null ? chapter.chapterNumber + 1 : null);
+  showSourceChapterImport(setup ? chapter.chapterNumber : chapter.nextChapterNumber === null ? chapter.chapterNumber + 1 : null, { open: setup });
   workspaceCatalogProgress = null;
   translationModelRefreshToken += 1;
   translationModel.replaceChildren(Object.assign(document.createElement('option'), { textContent: 'Loading local models' }));
@@ -464,7 +470,7 @@ function showReaderMessage(title, message) {
   reportTranslation.hidden = true;
   hideWorkspace();
   const state = readerState();
-  if (state) showSourceChapterImport(state.chapter, { open: true });
+  if (state) showWorkspace({ novelId: state.novelId, chapterNumber: state.chapter, hasSourceProvenance: false, nextChapterNumber: null }, { setup: true });
   setNavigationAvailability(null);
 }
 
@@ -728,8 +734,8 @@ sourceCatalogForm.addEventListener('submit', async (event) => {
 });
 sourceIdentityForm.addEventListener('submit', async (event) => {
   event.preventDefault();
-  if (!currentChapter) return;
-  const novelId = currentChapter.novelId;
+  const novelId = readerState()?.novelId;
+  if (!novelId) return;
   const token = workspaceToken;
   let chapterTitleAliases;
   if (sourceIdentityChapterAliases.value.trim()) {
@@ -776,8 +782,8 @@ sourceIdentityForm.addEventListener('submit', async (event) => {
 });
 sourceIdentityList.addEventListener('click', async (event) => {
   const remove = event.target.closest('[data-source-identity-id]');
-  if (!remove || remove.disabled || !currentChapter) return;
-  const novelId = currentChapter.novelId;
+  const novelId = readerState()?.novelId;
+  if (!remove || remove.disabled || !novelId) return;
   const token = workspaceToken;
   const identityId = remove.dataset.sourceIdentityId;
   if (!window.confirm('Remove this trusted source identity? This cannot be undone.')) return;
@@ -796,8 +802,8 @@ sourceIdentityList.addEventListener('click', async (event) => {
 });
 sourceResolutionForm.addEventListener('submit', async (event) => {
   event.preventDefault();
-  if (!currentChapter || !novelPingChapterUrl.value.trim()) return;
-  const novelId = currentChapter.novelId;
+  const novelId = readerState()?.novelId;
+  if (!novelId || !novelPingChapterUrl.value.trim()) return;
   const token = workspaceToken;
   const novelPingUrl = novelPingChapterUrl.value.trim();
   sourceResolutionForm.reset();
@@ -824,8 +830,8 @@ sourceResolutionForm.addEventListener('submit', async (event) => {
   }
 });
 importResolvedSource.addEventListener('click', async () => {
-  if (!currentChapter || !workspaceResolution) return;
-  const novelId = currentChapter.novelId;
+  const novelId = readerState()?.novelId;
+  if (!novelId || !workspaceResolution) return;
   const token = workspaceToken;
   const attemptId = workspaceResolution.id;
   try {

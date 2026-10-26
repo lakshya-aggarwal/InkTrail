@@ -330,6 +330,41 @@ test('reader imports a direct Chinese source chapter into an empty novel', async
   await page.screenshot({ path: testInfo.outputPath('direct-source-import.png'), fullPage: true });
 });
 
+test('reader resolves a NovelPing source before its first Chinese chapter exists', async ({ page }, testInfo) => {
+  await page.goto('/');
+  await page.getByLabel('Novel title', { exact: true }).fill(`NovelPing setup ${testInfo.project.name}`);
+  await page.getByRole('button', { name: 'Create novel' }).click();
+  await expect(page).toHaveURL(/\?novel=[^&]+&chapter=1$/);
+  const novelId = new URL(page.url()).searchParams.get('novel');
+  const attemptId = 'blank-novel-resolution';
+  const collectionPath = `**/api/v1/novels/${novelId}/source-resolutions`;
+  const detailPath = `${collectionPath}/${attemptId}`;
+  const importPath = `${detailPath}/catalog-import`;
+  const detail = { id: attemptId, state: 'resolved', selectedCandidateId: 'fixture-candidate', acceptedSource: { catalogId: 'fixture-catalog' }, evidence: { chapterNumber: 1 }, candidates: [{ id: 'fixture-candidate', metadata: { novelTitle: 'Fixture source' } }], importEligible: true };
+  await page.route(collectionPath, async (route) => {
+    await route.fulfill({ status: route.request().method() === 'POST' ? 201 : 200, contentType: 'application/json', body: JSON.stringify(route.request().method() === 'POST' ? detail : { items: [{ id: attemptId, state: 'resolved', acceptedSource: { catalogId: 'fixture-catalog' } }] }) });
+  });
+  await page.route(detailPath, async (route) => {
+    await route.fulfill({ contentType: 'application/json', body: JSON.stringify(detail) });
+  });
+  await page.route(importPath, async (route) => {
+    await route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ id: 'fixture-import-job' }) });
+  });
+  await page.reload();
+
+  await expect(page.getByRole('heading', { name: 'No chapters yet' })).toBeVisible();
+  await expect(page.getByLabel('NovelPing chapter URL')).toBeVisible();
+  const resolution = page.waitForResponse((response) => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/source-resolutions'));
+  await page.getByLabel('NovelPing chapter URL').fill('https://novelping.com/book/fixture-source/chapter-1');
+  await page.getByRole('button', { name: 'Resolve', exact: true }).click();
+  expect((await resolution).status()).toBe(201);
+
+  await expect(page.getByRole('button', { name: 'Import source chapters' })).toBeVisible();
+  const imported = page.waitForResponse((response) => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/catalog-import'));
+  await page.getByRole('button', { name: 'Import source chapters' }).click();
+  expect((await imported).status()).toBe(201);
+});
+
 test('stale direct source import does not navigate a newer workspace', async ({ page }, testInfo) => {
   const sourceBookId = testInfo.project.name === 'desktop-chromium' ? '971' : '972';
   const { sourceNovelId, targetNovelId } = await seedSourceWorkspacePair(page.request, testInfo, {
