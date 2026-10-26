@@ -88,6 +88,10 @@ function catalogBookUrl(value) {
   return match ? `https://www.kujiang.com/book/${match[1]}` : url;
 }
 
+function isIqiyiChapterUrl(value) {
+  return /^https:\/\/wenxue\.iqiyi\.com\/book\/reader-[a-z0-9]+-[a-z0-9]+\.html(?:[?#].*)?$/i.test(value);
+}
+
 function setReaderState(novelId, chapter) { window.history.pushState({}, '', `/?${new URLSearchParams({ novel: novelId, chapter: String(chapter) })}`); }
 
 async function request(path, options) {
@@ -717,6 +721,21 @@ sourceCatalogForm.addEventListener('submit', async (event) => {
     discoverSourceCatalog.disabled = true;
     clearWorkspaceStatus();
     sourceBookUrl.value = bookUrl;
+    if (isIqiyiChapterUrl(bookUrl)) {
+      if (currentChapter.sourceUrl === bookUrl) {
+        setWorkspaceStatus('This chapter’s iQiyi source is already verified. Paste an iQiyi book URL to discover the complete catalog.');
+        return;
+      }
+      setWorkspaceStatus('Checking and importing the supplied iQiyi source chapter.');
+      await request(`/api/v1/novels/${encodeURIComponent(novelId)}/source-chapters`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ sourceUrl: bookUrl, chapterNumber: currentChapter.chapterNumber })
+      });
+      if (!workspaceStillSelected(novelId, token)) return;
+      setWorkspaceStatus('Source chapter verified. Paste an iQiyi book URL to discover the complete catalog.');
+      return;
+    }
     setWorkspaceStatus('Discovering the complete source catalog. Large novels can take up to five minutes.');
     await request(`/api/v1/novels/${encodeURIComponent(novelId)}/source-catalogs`, {
       method: 'POST',

@@ -28,6 +28,11 @@ async function fixtureFetch(url) {
     });
   }
   if (value === retryNovelPingUrl) throw new Error('fixture NovelPing fetch failure');
+  if (/^https:\/\/wenxue\.iqiyi\.com\/book\/reader-fixture(?:desktop|mobile)-chapter(?:desktop|mobile)\.html$/.test(value)) {
+    return new Response('<strong class="reader-chapter-tit">第1章 丹帝记忆</strong><div class="reader-article"><p>第一段中文故事。</p><p>第二段中文故事。</p></div>', {
+      headers: { 'content-type': 'text/html; charset=utf-8' }
+    });
+  }
   const fixtureResolution = /^https:\/\/novelping\.com\/book\/fixture-source-(\d+)\/chapter-2-lamp-fire$/.exec(value);
   if (fixtureResolution) {
     return new Response(`<main><a data-novel-title>Fixture source ${fixtureResolution[1]}</a><h1 data-chapter-number="2" data-chapter-title>Lamp Fire</h1></main>`, {

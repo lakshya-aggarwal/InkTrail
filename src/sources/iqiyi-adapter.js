@@ -3,7 +3,7 @@ import { normalizeResolutionText } from './source-resolution-scoring.js';
 
 const SITE = 'iqiyi';
 const HOST = 'wenxue.iqiyi.com';
-const DEFAULT_TIMEOUT_MS = 10_000;
+const DEFAULT_TIMEOUT_MS = 30_000;
 const DEFAULT_CATALOG_TIMEOUT_MS = 30_000;
 const DEFAULT_MAX_BODY_BYTES = 1_000_000;
 const DEFAULT_MAX_CATALOG_ENTRIES = 12_000;

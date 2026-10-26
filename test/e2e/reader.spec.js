@@ -223,6 +223,11 @@ function fixtureNextChapterUrl(testInfo, sourceId) {
   return `https://www.kujiang.com/book/${externalId}/${externalId + 1}`;
 }
 
+function fixtureIqiyiChapterUrl(testInfo) {
+  const fixture = testInfo.project.name === 'desktop-chromium' ? 'desktop' : 'mobile';
+  return `https://wenxue.iqiyi.com/book/reader-fixture${fixture}-chapter${fixture}.html`;
+}
+
 function fixtureControlChapterUrl(testInfo, sourceId, mode) {
   const projectOffset = testInfo.project.name === 'desktop-chromium' ? 910000 : 920000;
   const externalNovelId = projectOffset + sourceId;
@@ -939,6 +944,18 @@ test('workspace discovers and controls a source catalog without interrupting rea
   await expect(page.locator('#translation-workspace')).toBeVisible();
   await expect(page.getByLabel('NovelPing chapter URL')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Queue translation' })).toBeHidden();
+});
+
+test('workspace reuses its verified iQiyi chapter without downloading its catalog', async ({ page }, testInfo) => {
+  const sourceUrl = fixtureIqiyiChapterUrl(testInfo);
+  const novelId = await seedSourcedNovel(page.request, { title: 'iQiyi direct verification', sourceUrl });
+  await page.goto(`/?novel=${novelId}&chapter=1`);
+
+  await page.getByLabel('Add Chinese source').fill(sourceUrl);
+  await page.getByRole('button', { name: 'Discover source' }).click();
+
+  await expect(page.locator('#workspace-status')).toHaveText('This chapter’s iQiyi source is already verified. Paste an iQiyi book URL to discover the complete catalog.');
+  await expect(page.getByRole('button', { name: 'Import source chapters' })).toBeHidden();
 });
 
 for (const [name, sourceBookPrefix, errorMessage] of [
