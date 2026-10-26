@@ -681,7 +681,7 @@ sourceChapterImportForm.addEventListener('submit', async (event) => {
   const sourceUrl = sourceChapterUrl.value.trim();
   try {
     importSourceChapter.disabled = true;
-    setSourceChapterImportStatus('Importing source chapter.');
+    setSourceChapterImportStatus('Finding and importing the source chapter.');
     await request(`/api/v1/novels/${encodeURIComponent(novelId)}/source-chapters`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },

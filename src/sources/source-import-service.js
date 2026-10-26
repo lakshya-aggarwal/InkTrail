@@ -34,6 +34,24 @@ function withinTransaction(database, action) {
   }
 }
 
+async function resolveSourceChapter({ adapterRegistry, sourceUrl, chapterNumber }) {
+  const directAdapter = adapterRegistry.getAdapter(sourceUrl);
+  if (directAdapter) return { adapter: directAdapter, sourceUrl };
+
+  const catalogAdapter = adapterRegistry.getCatalogAdapter(sourceUrl);
+  if (!catalogAdapter || typeof catalogAdapter.fetchCatalog !== 'function') {
+    throw new ValidationError('sourceUrl is not supported');
+  }
+  const entry = typeof catalogAdapter.fetchCatalogEntry === 'function'
+    ? await catalogAdapter.fetchCatalogEntry(sourceUrl, chapterNumber)
+    : (await catalogAdapter.fetchCatalog(sourceUrl)).entries.find((candidate) => candidate.ordinal === chapterNumber);
+  if (!entry?.sourceUrl) throw new ValidationError('source book does not contain the requested chapter');
+
+  const adapter = adapterRegistry.getAdapter(entry.sourceUrl);
+  if (!adapter) throw new ValidationError('source book resolved to an unsupported chapter URL');
+  return { adapter, sourceUrl: entry.sourceUrl };
+}
+
 export function createSourceImportService({ database, repositories, adapterRegistry, clock }) {
   return {
     async importChapter(input) {
@@ -46,13 +64,10 @@ export function createSourceImportService({ database, repositories, adapterRegis
         claimToken: requireText(requireObject(claim).claimToken, 'claim.claimToken'),
         catalogEntryId: requireText(requireObject(claim).catalogEntryId, 'claim.catalogEntryId')
       };
-      const adapter = adapterRegistry.getAdapter(sourceUrl);
-      if (!adapter) {
-        throw new ValidationError('sourceUrl is not supported');
-      }
+      const resolved = await resolveSourceChapter({ adapterRegistry, sourceUrl, chapterNumber });
 
       const novel = repositories.novels.getNovel(novelId);
-      const sourceChapter = await adapter.fetchChapter(sourceUrl);
+      const sourceChapter = await resolved.adapter.fetchChapter(resolved.sourceUrl);
       const originalText = sourceChapter.paragraphs.join('\n\n');
       const contentSha256 = createHash('sha256').update(originalText).digest('hex');
 

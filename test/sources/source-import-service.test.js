@@ -93,6 +93,33 @@ test('imports a source chapter with explicit reader order and persisted provenan
   assert.deepEqual(tableCounts(repositories.database), { chapters: 1, novel_sources: 1, chapter_sources: 1 });
 });
 
+test('resolves a supported book URL to its requested catalog chapter before importing', async (t) => {
+  const repositories = createRepositories();
+  t.after(() => repositories.database.close());
+  const novel = repositories.novels.createNovel({ title: 'Ink Trail' });
+  const chapterAdapter = createKujiangAdapter({ fetch: async () => new Response(await chapterHtml(), {
+    headers: { 'content-type': 'text/html' }
+  }) });
+  const bookUrl = 'https://source.example/book/ink-trail';
+  const service = createSourceImportService({
+    database: repositories.database,
+    repositories,
+    adapterRegistry: createAdapterRegistry([chapterAdapter, {
+      supports: () => false,
+      supportsCatalog: (value) => value === bookUrl,
+      async fetchCatalog() {
+        return { entries: [{ ordinal: 7, sourceUrl: chapterUrl }] };
+      }
+    }]),
+    clock
+  });
+
+  const imported = await service.importChapter({ novelId: novel.id, sourceUrl: bookUrl, chapterNumber: 7 });
+
+  assert.equal(imported.chapter.chapterNumber, 7);
+  assert.equal(imported.source.sourceUrl, chapterUrl);
+});
+
 test('re-importing unchanged source content is idempotent', async (t) => {
   const repositories = createRepositories();
   t.after(() => repositories.database.close());

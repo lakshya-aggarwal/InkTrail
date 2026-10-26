@@ -140,7 +140,7 @@ paths:
       - $ref: '#/components/parameters/NovelId'
     post:
       operationId: importSourceChapter
-      summary: Import one supported source chapter
+      summary: Import one supported source chapter by chapter or book URL
       requestBody:
         required: true
         content:
@@ -148,7 +148,7 @@ paths:
             schema:
               $ref: '#/components/schemas/SourceChapterImportInput'
             example:
-              sourceUrl: https://www.kujiang.com/book/9/906595
+              sourceUrl: https://wenxue.iqiyi.com/book/detail-18l2h07jzl.html
               chapterNumber: 2491
       responses:
         '200':
@@ -959,7 +959,7 @@ components:
         sourceUrl:
           type: string
           format: uri
-          description: Supported HTTPS source chapter URL. Kujiang query strings and fragments are discarded during canonicalization.
+          description: A supported source chapter URL, or a supported book URL whose catalog ordinal matches chapterNumber. Query strings and fragments are discarded during canonicalization.
           example: https://www.kujiang.com/book/9/906595
         chapterNumber:
           type: integer

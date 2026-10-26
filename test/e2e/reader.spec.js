@@ -301,7 +301,7 @@ test('reader imports a direct Chinese source chapter into an empty novel', async
   await expect(page.getByRole('heading', { name: 'No chapters yet' })).toBeVisible();
   await expect(page.locator('#reader-status')).toHaveText('');
   await expect(page.locator('#source-chapter-import')).toHaveAttribute('open', '');
-  await page.getByLabel('Chinese source chapter URL').fill(fixtureChapterUrl(testInfo, 17));
+  await page.getByLabel('Chinese source URL').fill(fixtureChapterUrl(testInfo, 17));
   await page.getByLabel('Reader chapter number').fill('1');
   const imported = page.waitForRequest((request) => request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/source-chapters'));
   await page.getByRole('button', { name: 'Import chapter' }).click();
@@ -315,7 +315,7 @@ test('reader imports a direct Chinese source chapter into an empty novel', async
   await expect.poll(async () => readProgress(page.request, novelId)).toBe(1);
 
   await page.getByText('Import a Chinese source chapter', { exact: true }).click();
-  await page.getByLabel('Chinese source chapter URL').fill(fixtureNextChapterUrl(testInfo, 17));
+  await page.getByLabel('Chinese source URL').fill(fixtureNextChapterUrl(testInfo, 17));
   const secondImport = page.waitForRequest((request) => request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/source-chapters'));
   await page.getByRole('button', { name: 'Import chapter' }).click();
 
@@ -380,7 +380,7 @@ test('stale direct source import does not navigate a newer workspace', async ({ 
 
   try {
     await page.getByText('Import a Chinese source chapter', { exact: true }).click();
-    await page.getByLabel('Chinese source chapter URL').fill(`https://www.kujiang.com/book/${sourceBookId}/${sourceBookId}8`);
+    await page.getByLabel('Chinese source URL').fill(`https://www.kujiang.com/book/${sourceBookId}/${sourceBookId}8`);
     await page.getByLabel('Reader chapter number').fill('2');
     await page.getByRole('button', { name: 'Import chapter' }).click();
     expect((await held.arrived).status).toBe(201);

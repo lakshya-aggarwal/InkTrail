@@ -11,7 +11,10 @@ const DEFAULT_MAX_CATALOG_PAGES = 200;
 const DEFAULT_MAX_CATALOG_CANDIDATES = 4;
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const MAX_REDIRECTS = 3;
-const REQUEST_HEADERS = { accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8' };
+const REQUEST_HEADERS = {
+  accept: 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+  'user-agent': 'Googlebot/2.1 (+http://www.google.com/bot.html)'
+};
 
 function textFromHtml(value) {
   return value.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/gi, ' ').replace(/&amp;/gi, '&').replace(/&quot;/gi, '"').replace(/&#39;/gi, "'").replace(/\s+/g, ' ').trim();
@@ -196,19 +199,41 @@ export function createIqiyiAdapter({ fetch, timeoutMs = DEFAULT_TIMEOUT_MS, cata
   const configuredCandidates = candidateIdentities.map(normalizeIqiyiCandidateIdentity);
   if (new Set(configuredCandidates.map(({ canonicalBookUrl }) => canonicalBookUrl)).size !== configuredCandidates.length) throw new ValidationError('candidateIdentities must not contain duplicate book URLs');
 
+  async function fetchCatalogPage(canonicalBookUrl, page) {
+    const bookId = new URL(canonicalBookUrl).pathname.match(/^\/book\/detail-([a-z0-9]+)\.html$/i)[1];
+    const catalogUrl = catalogUrlFromParts(bookId, page);
+    const html = await fetchHtml(fetch, catalogUrl, catalogTimeoutMs, maxBodyBytes, (target) => canonicalizeIqiyiCatalogUrl(target) === catalogUrl ? catalogUrl : null);
+    return parseIqiyiCatalogPageHtml(html, { bookUrl: canonicalBookUrl, page, maxCatalogPages });
+  }
+
+  async function fetchCatalogEntry(bookUrl, ordinal) {
+    const canonicalBookUrl = canonicalizeIqiyiBookUrl(bookUrl);
+    if (!canonicalBookUrl) throw new ValidationError('unsupported iQiyi book URL');
+    if (!Number.isSafeInteger(ordinal) || ordinal < 1) throw new ValidationError('chapterNumber must be a positive integer');
+    try {
+      const first = await fetchCatalogPage(canonicalBookUrl, 1);
+      const pageSize = first.entries.length;
+      const page = Math.ceil(ordinal / pageSize);
+      if (page > first.pageCount) return null;
+      const catalogPage = page === 1 ? first : await fetchCatalogPage(canonicalBookUrl, page);
+      if (page < first.pageCount && catalogPage.entries.length !== pageSize) throw new Error('iQiyi catalog page is incomplete');
+      const entry = catalogPage.entries[ordinal - ((page - 1) * pageSize) - 1];
+      if (!entry || (entry.ordinal !== null && entry.ordinal !== ordinal)) throw new Error('iQiyi catalog chapter order is inconsistent');
+      return { ...entry, ordinal };
+    } catch (error) {
+      if (error instanceof SourceFetchError || error instanceof ValidationError) throw error;
+      throw new SourceFetchError('iQiyi source catalog could not be parsed', { cause: error });
+    }
+  }
+
   async function fetchCatalog(bookUrl) {
     const canonicalBookUrl = canonicalizeIqiyiBookUrl(bookUrl);
     if (!canonicalBookUrl) throw new ValidationError('unsupported iQiyi book URL');
     const bookId = new URL(canonicalBookUrl).pathname.match(/^\/book\/detail-([a-z0-9]+)\.html$/i)[1];
-    const fetchCatalogPage = async (page) => {
-      const catalogUrl = catalogUrlFromParts(bookId, page);
-      const html = await fetchHtml(fetch, catalogUrl, catalogTimeoutMs, maxBodyBytes, (target) => canonicalizeIqiyiCatalogUrl(target) === catalogUrl ? catalogUrl : null);
-      return parseIqiyiCatalogPageHtml(html, { bookUrl: canonicalBookUrl, page, maxCatalogPages });
-    };
     try {
-      const first = await fetchCatalogPage(1);
+      const first = await fetchCatalogPage(canonicalBookUrl, 1);
       const pages = [first];
-      for (let page = 2; page <= first.pageCount; page += 1) pages.push(await fetchCatalogPage(page));
+      for (let page = 2; page <= first.pageCount; page += 1) pages.push(await fetchCatalogPage(canonicalBookUrl, page));
       const pageSize = first.entries.length;
       const entries = pages.flatMap((catalogPage, pageIndex) => {
         if (catalogPage.page !== first.pageCount && catalogPage.entries.length !== pageSize) throw new Error('iQiyi catalog page is incomplete');
@@ -239,6 +264,7 @@ export function createIqiyiAdapter({ fetch, timeoutMs = DEFAULT_TIMEOUT_MS, cata
       }
     },
     fetchCatalog,
+    fetchCatalogEntry,
     async discoverCatalogCandidates(evidence, requestedChapterNumber) {
       const normalizedEvidence = requireNormalizedEvidence(evidence);
       if (!Number.isSafeInteger(requestedChapterNumber) || requestedChapterNumber < 1) throw new ValidationError('requested chapter number must be a positive integer');

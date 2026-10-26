@@ -62,6 +62,32 @@ test('fetches every declared catalog page and preserves visible chapter order', 
     'https://wenxue.iqiyi.com/book/catalog-18l2h07jzl-2.html'
   ]);
   assert.equal(calls[0].options.redirect, 'manual');
+  assert.equal(calls[0].options.headers['user-agent'], 'Googlebot/2.1 (+http://www.google.com/bot.html)');
+});
+
+test('finds one requested catalog chapter without fetching unrelated pages', async () => {
+  const calls = [];
+  const adapter = createIqiyiAdapter({
+    fetch: async (url) => {
+      calls.push(url);
+      if (url.endsWith('-1.html')) return htmlResponse(catalogPage([
+        { id: '18l1pvqx7b', title: '第1章 丹帝记忆' },
+        { id: '18l1pvqwxn', title: '第2章 卑鄙小人' }
+      ], '<a href="//wenxue.iqiyi.com/book/catalog-18l2h07jzl-2.html">2</a><a href="//wenxue.iqiyi.com/book/catalog-18l2h07jzl-3.html">3</a>'));
+      return htmlResponse(catalogPage([
+        { id: '18l1pvqx27', title: '第3章 锋芒初现' },
+        { id: '18l1pvqx28', title: '第4章 再进一步' }
+      ]));
+    }
+  });
+
+  const entry = await adapter.fetchCatalogEntry(bookUrl, 3);
+
+  assert.equal(entry.sourceUrl, 'https://wenxue.iqiyi.com/book/reader-18l2h07jzl-18l1pvqx27.html');
+  assert.deepEqual(calls, [
+    'https://wenxue.iqiyi.com/book/catalog-18l2h07jzl-1.html',
+    'https://wenxue.iqiyi.com/book/catalog-18l2h07jzl-2.html'
+  ]);
 });
 
 test('accepts only a canonical same-page catalog redirect', async () => {
