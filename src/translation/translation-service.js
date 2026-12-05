@@ -1,5 +1,6 @@
 import { ConflictError, TranslationProviderError } from '../domain/errors.js';
 import { CARRYOVER_SEGMENTS, DEFAULT_CHUNK_SEGMENTS, chunkSegments, memoryPresentIn, readTranslationProfile, splitSegments } from './chunking.js';
+import { repairNumbers } from './numbers.js';
 import { repairChineseFragments } from './repair-chinese.js';
 import { checkTranslationQuality } from './quality-checker.js';
 
@@ -55,6 +56,14 @@ export function createTranslationService({ database, repositories, provider, qua
           rewriteParagraphs: (items) => provider.rewriteParagraphs(items, { model: repairModel })
         });
         translation.paragraphs = repaired.paragraphs;
+      }
+      if (profile.repairNumbers !== false && typeof provider.fixNumbers === 'function') {
+        const fixed = await repairNumbers({
+          sourceSegments: splitSegments(chapter.originalText),
+          paragraphs: translation.paragraphs,
+          fixNumbers: (items) => provider.fixNumbers(items, { model: model_ ?? model })
+        });
+        translation.paragraphs = fixed.paragraphs;
       }
       const findings = qualityChecker({ originalChinese: chapter.originalText, paragraphs: translation.paragraphs });
 

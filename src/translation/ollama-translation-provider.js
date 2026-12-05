@@ -1,4 +1,5 @@
 import { TranslationProviderError } from '../domain/errors.js';
+import { normalizeChineseNumbers } from './numbers.js';
 
 const DEFAULT_ENDPOINT = 'http://127.0.0.1:11434';
 const MODEL = 'qwen2.5:72b';
@@ -169,7 +170,7 @@ export function buildTranslationPrompt(input) {
     priorContext.length === 0 ? '(none)' : priorContext.map((item, index) => `${index + 1}. ${item}`).join('\n\n'),
     '',
     'Source segments:',
-    sourceSegments.map((segment, index) => `${index + 1}. ${segment}`).join('\n\n')
+    sourceSegments.map((segment, index) => `${index + 1}. ${normalizeChineseNumbers(segment)}`).join('\n\n')
   ].join('\n');
 }
 
@@ -281,6 +282,16 @@ export function buildFragmentTermsPrompt(examples, verifiedMemory = []) {
   };
 }
 
+export function buildNumberFixPrompt(items) {
+  return [
+    'Each item is an English paragraph from a translated Chinese webnovel, with its Chinese source and the numbers the Chinese states.',
+    'Wherever the English renders one of those numbers, write it as the figure given (digits with commas, e.g. 108,000).',
+    'Change nothing else: not one other word, space, or punctuation mark.',
+    '',
+    JSON.stringify({ items })
+  ].join('\n');
+}
+
 export function buildParagraphRewritePrompt(items) {
   return [
     'Each item is an English paragraph from a translated Chinese webnovel that still contains Chinese characters, with its Chinese source paragraph.',
@@ -355,6 +366,10 @@ export function createOllamaTranslationProvider({ fetch = globalThis.fetch, endp
       const answer = await generateStructured({ prompt, model: requested, schema: itemsSchema(['id', 'translation'], { id: { type: 'string' }, translation: { type: 'string' } }) });
       const termsById = new Map(items.map((item) => [item.id, item.term]));
       return new Map(answer.items.filter((reply) => termsById.has(reply.id) && typeof reply.translation === 'string').map((reply) => [termsById.get(reply.id), reply.translation]));
+    },
+    async fixNumbers(items, { model: requested } = {}) {
+      const answer = await generateStructured({ prompt: buildNumberFixPrompt(items), model: requested, schema: itemsSchema(['id', 'english'], { id: { type: 'string' }, english: { type: 'string' } }) });
+      return new Map(answer.items.filter((reply) => typeof reply.english === 'string').map((reply) => [reply.id, reply.english]));
     },
     async rewriteParagraphs(items, { model: requested } = {}) {
       const answer = await generateStructured({ prompt: buildParagraphRewritePrompt(items), model: requested, schema: itemsSchema(['id', 'english'], { id: { type: 'string' }, english: { type: 'string' } }) });
