@@ -520,8 +520,8 @@ function renderChapter(chapter, { focus = false } = {}) {
   resetFeedbackForm();
   clearFeedbackStatus();
   chapterNumber.textContent = `Chapter ${chapter.chapterNumber}`;
-  chapterTitle.textContent = chapter.title;
   const hasTranslation = Boolean(chapter.translatedText && chapter.translationRevisionId);
+  chapterTitle.textContent = hasTranslation && chapter.translatedTitle ? chapter.translatedTitle : chapter.title;
   const text = hasTranslation ? chapter.translatedText : chapter.originalText;
   chapterText.replaceChildren(...text.split(/\n{2,}/).map((paragraph) => Object.assign(document.createElement('p'), { textContent: paragraph })));
   chapterText.lang = hasTranslation ? 'en' : 'zh';

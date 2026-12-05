@@ -72,7 +72,7 @@ function toExportChapter(row) {
   };
 }
 
-export function createExportRepository(database, clock) {
+export function createExportRepository(database, clock, { served = null } = {}) {
   const novelExists = database.prepare('select 1 from novels where id = ?');
   const exportInNovel = database.prepare('select * from epub_exports where id = ? and novel_id = ?');
   const buildJobInNovel = database.prepare("select 1 from jobs where id = ? and novel_id = ? and type = 'build_epub'");
@@ -110,6 +110,17 @@ export function createExportRepository(database, clock) {
     where epub_export_chapters.export_id = ?
     order by epub_export_chapters.ordinal
   `);
+
+  const exportContext = database.prepare('select chapters.novel_id, chapters.original_text from chapters where chapters.id = ?');
+
+  // Applies the novel's serve-time corrections and English titles when a service is supplied; stored rows are untouched.
+  function servedChapter(row) {
+    const chapter = toExportChapter(row);
+    if (!served) return chapter;
+    const context = exportContext.get(chapter.chapterId);
+    const result = served.serve({ novelId: context.novel_id, chapterId: chapter.chapterId, originalText: context.original_text, revisionId: chapter.translationRevisionId });
+    return { ...chapter, translatedText: result.translatedText, title: result.translatedTitle ?? chapter.title };
+  }
 
   function withinTransaction(action) {
     database.exec('begin immediate');
@@ -184,7 +195,7 @@ export function createExportRepository(database, clock) {
         }));
         return {
           export: toExport(exportInNovel.get(exportId, id)),
-          chapters: snapshots.all(exportId).map(toExportChapter)
+          chapters: snapshots.all(exportId).map(servedChapter)
         };
       });
   }
@@ -217,7 +228,7 @@ export function createExportRepository(database, clock) {
       const { novelId, exportId } = requireObject(input);
       const row = exportInNovel.get(requireId(exportId, 'exportId'), requireNovel(novelId));
       if (!row) throw new NotFoundError('EPUB export not found');
-      return { export: toExport(row), chapters: snapshots.all(row.id).map(toExportChapter) };
+      return { export: toExport(row), chapters: snapshots.all(row.id).map(servedChapter) };
     },
 
     listExports(novelId) {

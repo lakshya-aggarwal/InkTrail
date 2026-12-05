@@ -1344,6 +1344,9 @@ components:
             translatedText:
               type: string
               nullable: true
+            translatedTitle:
+              type: string
+              description: English chapter title of the translation, present only when one was stored.
             provider:
               type: string
               nullable: true

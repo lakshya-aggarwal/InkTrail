@@ -60,20 +60,29 @@ test('migration 14 remains byte-for-byte equal to its published insert guards', 
 test('migration creates library and source provenance tables', () => {
   const database = openDatabase({ databasePath: ':memory:' });
   migrate(database);
-  const names = database.prepare("select name from sqlite_master where type = 'table'").all().map(({ name }) => name);
+  // FTS5 creates shadow tables named novel_search_*; only the virtual table itself is part of the contract.
+  const names = database.prepare("select name from sqlite_master where type = 'table' and name not like 'novel_search\\_%' escape '\\'").all().map(({ name }) => name);
 
   assert.deepEqual(names.sort(), [
+    'bookmarks',
+    'chapter_read_state',
     'chapter_sources',
     'chapters',
+    'corrections',
     'epub_export_chapters',
     'epub_exports',
     'feedback_reports',
     'job_attempts',
     'job_events',
     'jobs',
+    'learned_names',
+    'library_entries',
     'memory_entries',
+    'novel_metadata',
+    'novel_search',
     'novel_source_resolutions',
     'novel_sources',
+    'novel_tags',
     'novels',
     'reading_progress',
     'schema_migrations',
@@ -82,6 +91,8 @@ test('migration creates library and source provenance tables', () => {
     'source_identities',
     'source_resolution_attempts',
     'source_resolution_candidates',
+    'tag_aliases',
+    'tags',
     'translation_quality_findings',
     'translation_revisions'
   ]);
@@ -104,7 +115,7 @@ test('migrations are recorded once and source foreign keys are enforced', () => 
   migrate(database);
   migrate(database);
 
-  assert.equal(database.prepare('select count(*) as count from schema_migrations').get().count, 18);
+  assert.equal(database.prepare('select count(*) as count from schema_migrations').get().count, 22);
   assert.throws(() => database.prepare('insert into chapters (id, novel_id, chapter_number, title, created_at) values (?, ?, ?, ?, ?)').run('chapter-a', 'missing-novel', 1, 'One', '2026-10-11T00:00:00.000Z'));
   assert.throws(() => database.prepare(`
     insert into novel_sources (id, novel_id, site, external_novel_id, source_url, normalized_url, selected_at, created_at)

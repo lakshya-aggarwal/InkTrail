@@ -16,6 +16,7 @@ import { createTranslationJobRunner } from './jobs/translation-job-runner.js';
 import { createMemoryRepository } from './memory/memory-repository.js';
 import { createNovelRepository } from './novels/novel-repository.js';
 import { createProgressRepository } from './reading/progress-repository.js';
+import { createServedTextService } from './corrections/served-text.js';
 import { createLibraryService } from './services/library-service.js';
 import { createAdapterRegistry } from './sources/adapter-registry.js';
 import { createKujiangAdapter } from './sources/kujiang-adapter.js';
@@ -66,7 +67,8 @@ export async function createApp({ databasePath, exportRoot = join(dirname(databa
     memory: createMemoryRepository(database, clock),
     feedback: createFeedbackRepository(database, clock),
     jobs: createJobRepository(database, clock),
-    exports: createExportRepository(database, clock),
+    served: createServedTextService(database),
+    exports: createExportRepository(database, clock, { served: createServedTextService(database) }),
     catalogs: createSourceCatalogRepository(database, clock),
     resolutions: createSourceResolutionRepository(database, clock),
     sourceIdentities: createSourceIdentityRepository(database, clock)

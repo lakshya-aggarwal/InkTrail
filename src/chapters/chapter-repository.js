@@ -100,6 +100,9 @@ export function createChapterRepository(database, clock) {
     insert into translation_revisions (id, chapter_id, revision, translated_text, provider, model, created_at)
     values (@id, @chapterId, @revision, @translatedText, @provider, @model, @createdAt)
   `);
+  // Legacy-import fields live in migration 022, so these statements are prepared on first use only.
+  let insertRevisionWithLegacyFields;
+  let latestRevisionDetail;
   const revisionsForChapter = database.prepare(`
     select id, chapter_id, revision, translated_text, provider, model, created_at
     from translation_revisions where chapter_id = ? order by revision
@@ -154,7 +157,7 @@ export function createChapterRepository(database, clock) {
     },
 
     addTranslationRevision(input) {
-      const { chapterId, translatedText, provider, model } = requireObject(input);
+      const { chapterId, translatedText, provider, model, translatedTitle = null, meta = null } = requireObject(input);
       requireId(chapterId, 'chapterId');
       requireText(translatedText, 'translatedText');
       requireText(provider, 'provider');
@@ -173,8 +176,39 @@ export function createChapterRepository(database, clock) {
         model: model.trim(),
         createdAt: clock().toISOString()
       };
+      if (translatedTitle !== null || meta !== null) {
+        insertRevisionWithLegacyFields ??= database.prepare(`
+          insert into translation_revisions (id, chapter_id, revision, translated_text, provider, model, created_at, translated_title, meta_json)
+          values (@id, @chapterId, @revision, @translatedText, @provider, @model, @createdAt, @translatedTitle, @metaJson)
+        `);
+        insertRevisionWithLegacyFields.run({
+          ...revision,
+          translatedTitle: typeof translatedTitle === 'string' && translatedTitle.trim() ? translatedTitle.trim() : null,
+          metaJson: JSON.stringify(requireObject(meta ?? {}))
+        });
+        return { ...revision, translatedTitle, meta: meta ?? {} };
+      }
       insertRevision.run(revision);
       return revision;
+    },
+
+    // The newest revision with the fields the plain reader shape leaves out; null when the chapter has none.
+    getLatestRevisionDetail(chapterId) {
+      const id = requireId(chapterId, 'chapterId');
+      latestRevisionDetail ??= database.prepare(`
+        select id, revision, translated_text, translated_title, meta_json, provider, model
+        from translation_revisions where chapter_id = ? order by revision desc limit 1
+      `);
+      const row = latestRevisionDetail.get(id);
+      return row ? {
+        id: row.id,
+        revision: row.revision,
+        translatedText: row.translated_text,
+        translatedTitle: row.translated_title,
+        meta: JSON.parse(row.meta_json),
+        provider: row.provider,
+        model: row.model
+      } : null;
     },
 
     listTranslationRevisions(chapterId) {
