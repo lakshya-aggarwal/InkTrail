@@ -4,6 +4,7 @@ import { promptVersionFor } from './prompt-version.js';
 import { repairPronouns } from './pronouns.js';
 import { repairNumbers } from './numbers.js';
 import { repairChineseFragments } from './repair-chinese.js';
+import { alignmentProblem } from './alignment-check.js';
 import { checkTranslationQuality } from './quality-checker.js';
 
 function withinTransaction(database, action) {
@@ -17,6 +18,8 @@ function withinTransaction(database, action) {
     throw error;
   }
 }
+
+const MIN_HALF_SEGMENTS = 8;
 
 export function createTranslationService({ database, repositories, provider, qualityChecker = checkTranslationQuality }) {
   return {
@@ -40,16 +43,27 @@ export function createTranslationService({ database, repositories, provider, qua
       const chunks = chunkSegments(splitSegments(chapter.originalText), chunkSize);
       const paragraphs = [];
       let model = model_;
-      for (const chunk of chunks) {
+      const translateChunk = (chunk, storyContext) => {
         const text = chunk.join('\n\n');
-        const part = await provider.translate({
-          originalChinese: chunks.length === 1 ? chapter.originalText : text,
+        return provider.translate({
+          originalChinese: chunks.length === 1 && chunk === chunks[0] ? chapter.originalText : text,
           priorContext,
           verifiedMemory: profile.filterGlossary ? memoryPresentIn(verifiedMemory, text) : verifiedMemory,
-          ...(paragraphs.length === 0 ? {} : { storyContext: paragraphs.slice(-CARRYOVER_SEGMENTS) }),
+          ...(storyContext.length === 0 ? {} : { storyContext }),
           ...(profile.styleNotes ? { styleNotes: profile.styleNotes } : {}),
           ...(model_ === undefined ? {} : { model: model_ })
         });
+      };
+      for (const chunk of chunks) {
+        let part = await translateChunk(chunk, paragraphs.slice(-CARRYOVER_SEGMENTS));
+        // The pinned paragraph count hides a shift by merging elsewhere, so a misaligned chunk is retranslated in halves.
+        if (chunk.length >= 2 * MIN_HALF_SEGMENTS && alignmentProblem(chunk, part.paragraphs)) {
+          const middle = Math.ceil(chunk.length / 2);
+          const first = await translateChunk(chunk.slice(0, middle), paragraphs.slice(-CARRYOVER_SEGMENTS));
+          const second = await translateChunk(chunk.slice(middle), first.paragraphs.slice(-CARRYOVER_SEGMENTS));
+          const halves = [...first.paragraphs, ...second.paragraphs];
+          if (!alignmentProblem(chunk, halves)) part = { ...second, paragraphs: halves };
+        }
         paragraphs.push(...part.paragraphs);
         model = part.model ?? model;
       }

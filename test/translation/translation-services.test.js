@@ -452,3 +452,28 @@ test('a translation records its prompt version, and is current only for the same
   database.prepare('update novels set translation_profile_json = ? where id = ?').run(JSON.stringify({ styleNotes: 'New rule.' }), novel.id);
   assert.equal(translate.translationIsCurrent({ novelId: novel.id, chapterNumber: 1 }), false);
 });
+
+test('a chunk whose English drifted out of line is retranslated in halves', async (t) => {
+  const { database, repositories } = fixture();
+  t.after(() => database.close());
+  const novel = repositories.novels.createNovel({ title: 'Shifted' });
+  const segments = Array.from({ length: 20 }, (_, index) => `${'字'.repeat(10 + ((index * 7) % 17) * 4)}${index}`);
+  seededChapter(repositories, novel, 1, segments.join('\n\n'));
+  const english = (chinese) => chinese.split('\n\n').map((text) => text.replace(/字/g, 'ab '));
+  let calls = 0;
+  const translate = createTranslationService({ database, repositories, provider: {
+    provider: 'fake',
+    model: 'fake-model',
+    async translate(input) {
+      calls += 1;
+      const lines = english(input.originalChinese);
+      return { paragraphs: calls === 1 ? [...lines.slice(1), lines[0]] : lines };
+    }
+  } });
+
+  const result = await translate.translateChapter({ novelId: novel.id, chapterNumber: 1 });
+
+  assert.equal(calls, 3);
+  assert.deepEqual(result.revision.translatedText.split('\n\n').map((text) => text.length), english(segments.join('\n\n')).map((text) => text.length));
+  assert.deepEqual(result.findings, []);
+});

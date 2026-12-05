@@ -139,3 +139,16 @@ test('repair helpers map structured Ollama answers back to terms and paragraph i
   assert.deepEqual([...await provider.translateFragmentTerms(new Map([['玄天宗', '他们到达玄天宗。']]))], [['玄天宗', 'Xuantian Sect']]);
   assert.deepEqual([...await provider.rewriteParagraphs([{ id: 'p0', source: '他穿梭。', translation: 'He 穿梭ed.' }])], [['p0', 'He shuttled.']]);
 });
+
+test('retries once with a repeat penalty when the first answer is unusable', async () => {
+  const penalties = [];
+  const provider = createOllamaTranslationProvider({
+    fetch: async (url, options) => {
+      penalties.push(JSON.parse(options.body).options.repeat_penalty);
+      return penalties.length === 1 ? response(['One.', '']) : response(['One.', 'Two.']);
+    }
+  });
+
+  assert.deepEqual((await provider.translate(input)).paragraphs, ['One.', 'Two.']);
+  assert.deepEqual(penalties, [1, 1.1]);
+});

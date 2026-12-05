@@ -420,8 +420,9 @@ export function createOllamaTranslationProvider({ fetch = globalThis.fetch, endp
       try {
         return await attempt(REPEAT_PENALTY);
       } catch (error) {
-        // With the penalty off the model can fall into a loop Ollama aborts; only that case is retried, once, with a penalty.
-        if (!(error instanceof TranslationProviderError) || !/unsuccessful/.test(error.message)) throw error;
+        // With the penalty off the model can fall into a loop Ollama aborts, or return an unusable list (seen once in 20 chapters);
+        // both are retried once with a penalty. Timeouts are not: they would only double the wait.
+        if (!(error instanceof TranslationProviderError) || !/unsuccessful|response is invalid/.test(error.message)) throw error;
         return attempt(LOOP_RETRY_REPEAT_PENALTY);
       }
     }
