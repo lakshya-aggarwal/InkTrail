@@ -1,5 +1,6 @@
 import { TranslationProviderError } from '../domain/errors.js';
 import { normalizeChineseNumbers } from './numbers.js';
+import { PRONOUN_WORDS } from './pronouns.js';
 
 const DEFAULT_ENDPOINT = 'http://127.0.0.1:11434';
 const MODEL = 'qwen2.5:72b';
@@ -366,6 +367,10 @@ export function createOllamaTranslationProvider({ fetch = globalThis.fetch, endp
       const answer = await generateStructured({ prompt, model: requested, schema: itemsSchema(['id', 'translation'], { id: { type: 'string' }, translation: { type: 'string' } }) });
       const termsById = new Map(items.map((item) => [item.id, item.term]));
       return new Map(answer.items.filter((reply) => termsById.has(reply.id) && typeof reply.translation === 'string').map((reply) => [termsById.get(reply.id), reply.translation]));
+    },
+    async decidePronouns(prompt, { model: requested } = {}) {
+      const answer = await generateStructured({ prompt, model: requested, schema: itemsSchema(['id', 'refersTo', 'word'], { id: { type: 'integer' }, refersTo: { type: 'string' }, word: { type: 'string', enum: PRONOUN_WORDS } }) });
+      return new Map(answer.items.map((item) => [item.id, item.word]));
     },
     async fixNumbers(items, { model: requested } = {}) {
       const answer = await generateStructured({ prompt: buildNumberFixPrompt(items), model: requested, schema: itemsSchema(['id', 'english'], { id: { type: 'string' }, english: { type: 'string' } }) });

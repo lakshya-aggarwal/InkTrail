@@ -1,5 +1,6 @@
 import { ConflictError, TranslationProviderError } from '../domain/errors.js';
 import { CARRYOVER_SEGMENTS, DEFAULT_CHUNK_SEGMENTS, chunkSegments, memoryPresentIn, readTranslationProfile, splitSegments } from './chunking.js';
+import { repairPronouns } from './pronouns.js';
 import { repairNumbers } from './numbers.js';
 import { repairChineseFragments } from './repair-chinese.js';
 import { checkTranslationQuality } from './quality-checker.js';
@@ -64,6 +65,17 @@ export function createTranslationService({ database, repositories, provider, qua
           fixNumbers: (items) => provider.fixNumbers(items, { model: model_ ?? model })
         });
         translation.paragraphs = fixed.paragraphs;
+      }
+      // Opt-in: only for authors who write 它/祂 for people. femaleTerms lists Chinese names whose renderings are female.
+      if (profile.repairPronouns && typeof provider.decidePronouns === 'function') {
+        const femaleNames = verifiedMemory.filter((entry) => (profile.femaleTerms ?? []).includes(entry.sourceTerm)).map((entry) => entry.preferredRendering);
+        const decided = await repairPronouns({
+          sourceSegments: splitSegments(chapter.originalText),
+          paragraphs: translation.paragraphs,
+          femaleNames,
+          decide: (prompt) => provider.decidePronouns(prompt, { model: model_ ?? model })
+        });
+        translation.paragraphs = decided.paragraphs;
       }
       const findings = qualityChecker({ originalChinese: chapter.originalText, paragraphs: translation.paragraphs });
 
