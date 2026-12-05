@@ -1,3 +1,4 @@
+import { alignmentProblem } from './alignment-check.js';
 const CHINESE = /\p{Script=Han}/u;
 
 function sourceSegments(originalChinese) {
@@ -43,5 +44,7 @@ export function checkTranslationQuality({ originalChinese, paragraphs }) {
   if (translated.length > source.length) {
     findings.push({ kind: 'malformed_paragraph', details: 'translation has more paragraphs than source segments' });
   }
+  const misaligned = alignmentProblem(source, translated.map((paragraph) => (typeof paragraph === 'string' ? paragraph : '')));
+  if (misaligned) findings.push({ kind: 'misaligned_translation', details: misaligned });
   return findings;
 }
