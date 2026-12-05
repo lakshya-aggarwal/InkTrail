@@ -126,3 +126,16 @@ test('retries once with a repeat penalty when the first request is rejected, and
   assert.match(bodies[0].prompt, /Realms: 真神 True God\./);
   assert.match(bodies[0].prompt, /Never merge paragraphs/);
 });
+
+test('repair helpers map structured Ollama answers back to terms and paragraph ids', async () => {
+  const provider = createOllamaTranslationProvider({
+    fetch: async (url, options) => {
+      const wantsTerms = JSON.parse(options.body).format.properties.items.items.required.includes('translation');
+      const items = wantsTerms ? [{ id: 't1', translation: 'Xuantian Sect' }] : [{ id: 'p0', english: 'He shuttled.' }];
+      return new Response(JSON.stringify({ response: JSON.stringify({ items }) }));
+    }
+  });
+
+  assert.deepEqual([...await provider.translateFragmentTerms(new Map([['玄天宗', '他们到达玄天宗。']]))], [['玄天宗', 'Xuantian Sect']]);
+  assert.deepEqual([...await provider.rewriteParagraphs([{ id: 'p0', source: '他穿梭。', translation: 'He 穿梭ed.' }])], [['p0', 'He shuttled.']]);
+});

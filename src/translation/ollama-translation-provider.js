@@ -257,6 +257,40 @@ function parseTranslationResponse(body) {
   return { paragraphs: translation.paragraphs.map((paragraph) => paragraph.trim()) };
 }
 
+
+const itemsSchema = (required, properties) => ({
+  type: 'object', additionalProperties: false, required: ['items'],
+  properties: { items: { type: 'array', items: { type: 'object', additionalProperties: false, required, properties } } }
+});
+
+export function buildFragmentTermsPrompt(examples, verifiedMemory = []) {
+  const items = [...examples].map(([term, chineseSentence], index) => ({ id: `t${index + 1}`, term, chineseSentence }));
+  return {
+    items,
+    prompt: [
+      'Each item is a Chinese term from a webnovel, with the Chinese sentence it appears in.',
+      'Give the English for the term alone, as a short phrase. Use the sentence only to pick the right meaning.',
+      'Translate names of places, sects, and organizations by meaning. Romanize personal names with Hanyu Pinyin.',
+      'Use the glossary when the term is in it. Never include Chinese, Japanese, or Korean characters.',
+      '',
+      'Glossary:',
+      verifiedMemory.length === 0 ? '(none)' : verifiedMemory.map((entry) => `- ${entry.sourceTerm}: ${entry.preferredRendering}`).join('\n'),
+      '',
+      JSON.stringify({ items })
+    ].join('\n')
+  };
+}
+
+export function buildParagraphRewritePrompt(items) {
+  return [
+    'Each item is an English paragraph from a translated Chinese webnovel that still contains Chinese characters, with its Chinese source paragraph.',
+    "Return each English paragraph with every Chinese character replaced by fitting English, fixing any word the Chinese was glued into (e.g. '穿梭ed' -> 'shuttled').",
+    'Change nothing else: keep the wording, names, and punctuation of the English paragraph. Never include Chinese, Japanese, or Korean characters.',
+    '',
+    JSON.stringify({ items: items.map(({ id, source, translation }) => ({ id, chinese: source, english: translation })) })
+  ].join('\n');
+}
+
 export function createOllamaTranslationProvider({ fetch = globalThis.fetch, endpoint = DEFAULT_ENDPOINT, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
   if (typeof fetch !== 'function') {
     fail('Ollama fetch client is invalid');
@@ -264,6 +298,34 @@ export function createOllamaTranslationProvider({ fetch = globalThis.fetch, endp
   const url = endpointUrl(endpoint, '/api/generate');
   const modelListUrl = endpointUrl(endpoint, '/api/tags');
   const timeout = timeoutValue(timeoutMs);
+
+  async function generateStructured({ prompt, schema, model: requested }) {
+    const model = requested === undefined ? MODEL : modelName(requested);
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), timeout);
+    try {
+      let response;
+      try {
+        response = await fetch(url, {
+          method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json' }, signal: controller.signal,
+          body: JSON.stringify({ model, prompt, stream: false, think: false, format: schema, options: { temperature: 0.1, repeat_penalty: REPEAT_PENALTY } })
+        });
+      } catch {
+        fail(controller.signal.aborted ? 'Ollama repair timed out' : 'Ollama repair request failed');
+      }
+      if (!response?.ok) fail('Ollama repair request was unsuccessful');
+      try {
+        const answer = JSON.parse(JSON.parse(await readResponseBody(response, controller.signal)).response);
+        if (!Array.isArray(answer?.items) || answer.items.length > MAX_RESPONSE_PARAGRAPHS) fail('Ollama repair response is invalid');
+        return answer;
+      } catch (error) {
+        if (error instanceof TranslationProviderError) throw error;
+        fail('Ollama repair response is invalid');
+      }
+    } finally {
+      clearTimeout(timeoutId);
+    }
+  }
 
   return {
     provider: 'ollama',
@@ -286,6 +348,17 @@ export function createOllamaTranslationProvider({ fetch = globalThis.fetch, endp
       } finally {
         clearTimeout(timeoutId);
       }
+    },
+    // Repair helpers: small structured calls at a low temperature, used after a translation left Chinese behind.
+    async translateFragmentTerms(examples, { model: requested, verifiedMemory = [] } = {}) {
+      const { items, prompt } = buildFragmentTermsPrompt(examples, verifiedMemory);
+      const answer = await generateStructured({ prompt, model: requested, schema: itemsSchema(['id', 'translation'], { id: { type: 'string' }, translation: { type: 'string' } }) });
+      const termsById = new Map(items.map((item) => [item.id, item.term]));
+      return new Map(answer.items.filter((reply) => termsById.has(reply.id) && typeof reply.translation === 'string').map((reply) => [termsById.get(reply.id), reply.translation]));
+    },
+    async rewriteParagraphs(items, { model: requested } = {}) {
+      const answer = await generateStructured({ prompt: buildParagraphRewritePrompt(items), model: requested, schema: itemsSchema(['id', 'english'], { id: { type: 'string' }, english: { type: 'string' } }) });
+      return new Map(answer.items.filter((reply) => typeof reply.english === 'string').map((reply) => [reply.id, reply.english]));
     },
     async translate(input) {
       const model = input?.model === undefined ? MODEL : modelName(input.model);

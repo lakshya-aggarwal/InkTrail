@@ -417,3 +417,22 @@ test('long chapters translate in balanced chunks that carry English context and 
   assert.equal(result.revision.translatedText.split('\n\n').length, 41);
   assert.equal(chapter.id, result.revision.chapterId);
 });
+
+test('Chinese the model leaves behind is repaired before quality findings are recorded', async (t) => {
+  const { database, repositories } = fixture();
+  t.after(() => database.close());
+  const novel = repositories.novels.createNovel({ title: 'Repair' });
+  seededChapter(repositories, novel, 1, '他们到达玄天宗。\n\n第二段。');
+  const translate = createTranslationService({ database, repositories, provider: {
+    provider: 'fake',
+    model: 'fake-model',
+    async translate() { return { paragraphs: ['They reached 玄天宗 at dawn after a long march.', 'Second paragraph.'] }; },
+    async translateFragmentTerms() { return new Map([['玄天宗', 'Xuantian Sect']]); },
+    async rewriteParagraphs() { return new Map(); }
+  } });
+
+  const result = await translate.translateChapter({ novelId: novel.id, chapterNumber: 1 });
+
+  assert.equal(result.revision.translatedText, 'They reached Xuantian Sect at dawn after a long march.\n\nSecond paragraph.');
+  assert.deepEqual(result.findings, []);
+});
