@@ -1,4 +1,5 @@
 import { ConflictError, TranslationProviderError } from '../domain/errors.js';
+import { CARRYOVER_SEGMENTS, DEFAULT_CHUNK_SEGMENTS, chunkSegments, memoryPresentIn, readTranslationProfile, splitSegments } from './chunking.js';
 import { checkTranslationQuality } from './quality-checker.js';
 
 function withinTransaction(database, action) {
@@ -20,16 +21,29 @@ export function createTranslationService({ database, repositories, provider, qua
       return { items: await provider.listModels(), defaultModel: provider.model };
     },
 
-    async translateChapter({ novelId, chapterNumber, claim = null, model = undefined }) {
+    async translateChapter({ novelId, chapterNumber, claim = null, model: model_ = undefined }) {
       const chapter = repositories.chapters.getSourcedChapter(novelId, chapterNumber);
       const priorContext = repositories.chapters.listPriorSourcedOriginalTexts(novelId, chapterNumber);
       const verifiedMemory = repositories.memory.listVerifiedMemoryEntries(novelId);
-      const translation = await provider.translate({
-        originalChinese: chapter.originalText,
-        priorContext,
-        verifiedMemory,
-        ...(model === undefined ? {} : { model })
-      });
+      const profile = readTranslationProfile(database, novelId);
+      const chunkSize = Number.isInteger(profile.chunkSegments) && profile.chunkSegments >= 10 ? profile.chunkSegments : DEFAULT_CHUNK_SEGMENTS;
+      const chunks = chunkSegments(splitSegments(chapter.originalText), chunkSize);
+      const paragraphs = [];
+      let model = model_;
+      for (const chunk of chunks) {
+        const text = chunk.join('\n\n');
+        const part = await provider.translate({
+          originalChinese: chunks.length === 1 ? chapter.originalText : text,
+          priorContext,
+          verifiedMemory: profile.filterGlossary ? memoryPresentIn(verifiedMemory, text) : verifiedMemory,
+          ...(paragraphs.length === 0 ? {} : { storyContext: paragraphs.slice(-CARRYOVER_SEGMENTS) }),
+          ...(profile.styleNotes ? { styleNotes: profile.styleNotes } : {}),
+          ...(model_ === undefined ? {} : { model: model_ })
+        });
+        paragraphs.push(...part.paragraphs);
+        model = part.model ?? model;
+      }
+      const translation = { paragraphs, model };
       const findings = qualityChecker({ originalChinese: chapter.originalText, paragraphs: translation.paragraphs });
 
       return withinTransaction(database, () => {

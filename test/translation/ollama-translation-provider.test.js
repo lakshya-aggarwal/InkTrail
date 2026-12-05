@@ -48,7 +48,9 @@ test('uses a bounded structured Ollama request and returns only translated parag
   assert.equal(body.model, 'qwen2.5:72b');
   assert.equal(body.stream, false);
   assert.equal(body.format.additionalProperties, false);
-  assert.deepEqual(body.options, { temperature: 0.2 });
+  assert.deepEqual(body.options, { temperature: 0.2, repeat_penalty: 1 });
+  assert.equal(body.format.properties.paragraphs.minItems, 2);
+  assert.equal(body.format.properties.paragraphs.maxItems, 2);
 });
 
 test('lists installed Ollama models and captures a selected model for its translation', async () => {
@@ -106,4 +108,21 @@ test('maps aborted requests to a typed timeout error', async () => {
   });
 
   await assert.rejects(() => provider.translate(input), (error) => error instanceof TranslationProviderError && error.message === 'Ollama translation timed out');
+});
+
+test('retries once with a repeat penalty when the first request is rejected, and puts story context and style notes in the prompt', async () => {
+  const bodies = [];
+  const provider = createOllamaTranslationProvider({
+    fetch: async (url, options) => {
+      bodies.push(JSON.parse(options.body));
+      return bodies.length === 1 ? new Response('loop', { status: 500 }) : response(['One.', 'Two.']);
+    }
+  });
+
+  await provider.translate({ ...input, storyContext: ['Ye Wuque drew his sword.'], styleNotes: 'Realms: 真神 True God.' });
+
+  assert.deepEqual(bodies.map((body) => body.options.repeat_penalty), [1, 1.1]);
+  assert.match(bodies[0].prompt, /> Ye Wuque drew his sword\./);
+  assert.match(bodies[0].prompt, /Realms: 真神 True God\./);
+  assert.match(bodies[0].prompt, /Never merge paragraphs/);
 });

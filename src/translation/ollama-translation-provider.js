@@ -9,6 +9,9 @@ const MAX_SOURCE_SEGMENTS = 500;
 const MAX_CONTEXT_ITEMS = 3;
 const MAX_CONTEXT_CHARS = 6_000;
 const MAX_MEMORY_ENTRIES = 50;
+const MAX_STYLE_NOTES_CHARS = 8_000;
+const REPEAT_PENALTY = 1.0;
+const LOOP_RETRY_REPEAT_PENALTY = 1.1;
 const MAX_MEMORY_FIELD_CHARS = 500;
 const MAX_RESPONSE_BYTES = 1_000_000;
 const MAX_RESPONSE_PARAGRAPHS = 500;
@@ -137,12 +140,14 @@ export function shapeTranslationContext(input) {
   return {
     originalChinese: requireText(input.originalChinese, 'originalChinese', MAX_SOURCE_CHARS),
     priorContext: normalizeContext(input.priorContext),
-    verifiedMemory: normalizeMemory(input.verifiedMemory)
+    verifiedMemory: normalizeMemory(input.verifiedMemory),
+    storyContext: requireArray(input.storyContext, 'storyContext').slice(-MAX_CONTEXT_ITEMS).map((item) => requireText(item, 'storyContext item', MAX_CONTEXT_CHARS)),
+    styleNotes: optionalText(input.styleNotes, 'styleNotes', MAX_STYLE_NOTES_CHARS)
   };
 }
 
 export function buildTranslationPrompt(input) {
-  const { originalChinese, priorContext, verifiedMemory } = shapeTranslationContext(input);
+  const { originalChinese, priorContext, verifiedMemory, storyContext, styleNotes } = shapeTranslationContext(input);
   const sourceSegments = originalChinese.split(/\n\s*\n/).map((segment) => segment.trim()).filter(Boolean);
   if (sourceSegments.length === 0 || sourceSegments.length > MAX_SOURCE_SEGMENTS) {
     fail('originalChinese is invalid');
@@ -153,16 +158,23 @@ export function buildTranslationPrompt(input) {
     'Return exactly one English paragraph for every numbered source segment.',
     'Use verified novel memory exactly when its source term appears.',
     'Do not leave Chinese characters in the English translation.',
+    'Never merge paragraphs: when a sentence continues into the next numbered segment, still translate each segment separately under its own number.',
+    ...(styleNotes ? ['', 'Style and terminology notes for this novel:', styleNotes] : []),
     '',
     'Verified novel memory:',
     verifiedMemory.length === 0 ? '(none)' : verifiedMemory.map((entry) => `- ${entry.sourceTerm}: ${entry.preferredRendering}${entry.semanticScope ? ` (${entry.semanticScope})` : ''}`).join('\n'),
     '',
+    ...(storyContext.length === 0 ? [] : ['Story so far (the English just before this text, for continuity of names and pronouns; do not translate or repeat it):', storyContext.map((item) => `> ${item}`).join('\n'), '']),
     'Prior context:',
     priorContext.length === 0 ? '(none)' : priorContext.map((item, index) => `${index + 1}. ${item}`).join('\n\n'),
     '',
     'Source segments:',
     sourceSegments.map((segment, index) => `${index + 1}. ${segment}`).join('\n\n')
   ].join('\n');
+}
+
+function splitSource(text) {
+  return text.split(/\n\s*\n/).map((segment) => segment.trim()).filter(Boolean);
 }
 
 function readChunk(reader, signal) {
@@ -277,41 +289,47 @@ export function createOllamaTranslationProvider({ fetch = globalThis.fetch, endp
     },
     async translate(input) {
       const model = input?.model === undefined ? MODEL : modelName(input.model);
-      const controller = new AbortController();
-      const timeoutId = setTimeout(() => controller.abort(), timeout);
-      try {
-        let response;
+      const prompt = buildTranslationPrompt(input);
+      // The schema pins the paragraph count so the model cannot give up early with a short list.
+      const count = splitSource(input.originalChinese).length;
+      const schema = { ...translationSchema, properties: { paragraphs: { ...translationSchema.properties.paragraphs, minItems: count, maxItems: count } } };
+      const attempt = async (repeatPenalty) => {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), timeout);
         try {
-          response = await fetch(url, {
-            method: 'POST',
-            redirect: 'error',
-            headers: { 'content-type': 'application/json' },
-            signal: controller.signal,
-            body: JSON.stringify({
-              model,
-              prompt: buildTranslationPrompt(input),
-              stream: false,
-              think: false,
-              format: translationSchema,
-              options: { temperature: 0.2 }
-            })
-          });
-        } catch {
-          fail(controller.signal.aborted ? 'Ollama translation timed out' : 'Ollama translation request failed');
-        }
-        if (!response?.ok) {
-          fail('Ollama translation request was unsuccessful');
-        }
-        try {
-          return { ...parseTranslationResponse(await readResponseBody(response, controller.signal)), model };
-        } catch (error) {
-          if (error instanceof TranslationProviderError) {
-            throw error;
+          let response;
+          try {
+            response = await fetch(url, {
+              method: 'POST',
+              redirect: 'error',
+              headers: { 'content-type': 'application/json' },
+              signal: controller.signal,
+              body: JSON.stringify({ model, prompt, stream: false, think: false, format: schema, options: { temperature: 0.2, repeat_penalty: repeatPenalty } })
+            });
+          } catch {
+            fail(controller.signal.aborted ? 'Ollama translation timed out' : 'Ollama translation request failed');
           }
-          fail(controller.signal.aborted ? 'Ollama translation timed out' : 'Ollama translation response is invalid');
+          if (!response?.ok) {
+            fail('Ollama translation request was unsuccessful');
+          }
+          try {
+            return { ...parseTranslationResponse(await readResponseBody(response, controller.signal)), model };
+          } catch (error) {
+            if (error instanceof TranslationProviderError) {
+              throw error;
+            }
+            fail(controller.signal.aborted ? 'Ollama translation timed out' : 'Ollama translation response is invalid');
+          }
+        } finally {
+          clearTimeout(timeoutId);
         }
-      } finally {
-        clearTimeout(timeoutId);
+      };
+      try {
+        return await attempt(REPEAT_PENALTY);
+      } catch (error) {
+        // With the penalty off the model can fall into a loop Ollama aborts; only that case is retried, once, with a penalty.
+        if (!(error instanceof TranslationProviderError) || !/unsuccessful/.test(error.message)) throw error;
+        return attempt(LOOP_RETRY_REPEAT_PENALTY);
       }
     }
   };

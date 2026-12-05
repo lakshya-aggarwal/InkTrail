@@ -387,3 +387,33 @@ test('approval rolls back when verified memory cannot be stored', (t) => {
   assert.equal(repositories.feedback.listFeedbackReports({ novelId: novel.id, chapterId: chapter.id })[0].status, 'pending');
   assert.deepEqual(repositories.chapters.listTranslationRevisions(chapter.id).map(({ translatedText }) => translatedText), ['Original translation']);
 });
+
+test('long chapters translate in balanced chunks that carry English context and only the glossary terms present', async (t) => {
+  const { database, repositories } = fixture();
+  t.after(() => database.close());
+  const novel = repositories.novels.createNovel({ title: 'Long' });
+  database.prepare('update novels set translation_profile_json = ? where id = ?').run(JSON.stringify({ filterGlossary: true, styleNotes: 'Keep realms exact.' }), novel.id);
+  const segments = Array.from({ length: 41 }, (_, index) => (index === 0 ? '师兄来了。' : `段落${index}。`));
+  const chapter = seededChapter(repositories, novel, 1, segments.join('\n\n'));
+  repositories.memory.saveVerifiedMemoryEntry({ novelId: novel.id, sourceTerm: '师兄', preferredRendering: 'senior brother', semanticScope: 'ranks', evidence: 'verified', confidence: 1 });
+  const calls = [];
+  const translate = createTranslationService({ database, repositories, provider: {
+    provider: 'fake',
+    model: 'fake-model',
+    async translate(input) {
+      calls.push(input);
+      return { paragraphs: input.originalChinese.split('\n\n').map((_, index) => `E${calls.length}-${index}`) };
+    }
+  } });
+
+  const result = await translate.translateChapter({ novelId: novel.id, chapterNumber: 1 });
+
+  assert.deepEqual(calls.map((call) => call.originalChinese.split('\n\n').length), [21, 20]);
+  assert.equal(calls[0].verifiedMemory.length, 1);
+  assert.equal(calls[1].verifiedMemory.length, 0);
+  assert.equal(calls[0].storyContext, undefined);
+  assert.deepEqual(calls[1].storyContext, ['E1-18', 'E1-19', 'E1-20']);
+  assert.equal(calls[1].styleNotes, 'Keep realms exact.');
+  assert.equal(result.revision.translatedText.split('\n\n').length, 41);
+  assert.equal(chapter.id, result.revision.chapterId);
+});
