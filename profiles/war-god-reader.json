@@ -1,0 +1,25 @@
+{
+  "filterGlossary": true,
+  "repairChinese": true,
+  "repairNumbers": true,
+  "repairPronouns": true,
+  "femaleTerms": [
+    "九仙至尊",
+    "姬家老祖",
+    "吞灵皇",
+    "江菲雨",
+    "詹雯婷",
+    "冷清欢",
+    "司马秋漓",
+    "剑婵",
+    "婷儿",
+    "徐三娘",
+    "孔月娥",
+    "白轻烟",
+    "秦楚然",
+    "祈沧月",
+    "舞凝云",
+    "舞凝烟"
+  ],
+  "styleNotes": "Personal names: romanize every name a character is called by, including nicknames and pet names, using capitalized Hanyu Pinyin of exactly the characters written (叶无缺 -> Ye Wuque, 小胖子 -> Xiao Pangzi, 老黑 -> Lao Hei). Never translate a name into English words (never 'Maple Leaf' for 枫叶).\nBrother/elder forms of address keep the pinyin of the name they are built on: 潇洒哥 -> Brother Xiaosa, 枫叶兄 -> Brother Fengye, 鹿老八 -> Lu Laoba. Never give a character a surname or number that is not in the Chinese, and never reuse another glossary character's name for an unknown one.\nTitles and epithets that are not names are translated by meaning (枪王 -> Spear King, 剑圣 -> Sword Saint, 绝世人王 -> Peerless King).\nCultivation realms, lowest to highest. Use exactly these names and never write one realm's name for another (a Qian God is not a Heavenly God): 天灵境 Heavenly Spirit Realm, 天王境 Heavenly King Realm, 天神境 Heavenly God Realm (together 三天大境 the Three Heavens Great Realm); 炼神 Refining God (炼神九阶 Refining God Nine Stages, 炼神第一阶 Refining God First Stage), then 九九归一 Ninefold Unity; 浩瀚神境 the Vast Divine Realm, which begins with 下位侍神 Lower Attendant God, 中位窥神 Middle Peering God and 上位伪神 Upper Pseudo-God (一重/二重/三重传奇伪神 First-Rank/Second-Rank/Third-Rank Legendary Pseudo-God); 真神 True God; 乾神 Qian God (终极乾神 Ultimate Qian God); 羽神 Feathered God (二翼羽神 Two-Winged Feathered God); 昊神 Vast God (plurals Vast Gods; address 叶昊神 as Vast God Ye, never Hao God or Huo Shen); 玄神 Profound God; 荒神 Desolate God; 道神 Dao God (半步道神 Half-Step Dao God). 传奇境 Legendary Realm and 黑洞境 Black Hole Realm are other, earlier systems. Plurals add s. Keep 大圆满 Great Perfection and 初期/中期/后期 early/mid/late stage as written.\nAncient Daos, sects and factions are translated by meaning, never pinyin: 诸天道 All-Heavens Dao, 诸天圣道 Sacred Dao of All Heavens, 诸天子 Sons of All Heavens, 裂天道 Sky-Cleaving Dao, 无天道 Heavenless Dao, 兽天道 Beast Heaven Dao, 大千神宇 Great Thousand Divine Universe, 三合宇 Tri-Universe, 天粹 Heavenly Essence, 七星炼道匣 Seven-Star Dao Refinement Box. Only personal names of characters use Hanyu Pinyin; cultivation realms, factions, sects, titles, Daos, places, artifacts and cosmic domains are translated into English meaning.\n神 and 圣 are never interchangeable. 神 as a being or rank is 'God' (真神 True God, 伪神 Pseudo-God, 天神 Heavenly God) and as a quality 'divine' (神通 divine ability, 神魂 divine soul); never 'Deity' or 'Celestial'. 圣 as a rank or person is 'Saint' (圣人 Saint, 战圣 Battle Saint, 魂圣 Soul Saint) and as a quality of a place or group 'Holy' (圣地 Holy Land, 月圣教 Moon Holy Sect); never 'Sage' or 'Sacred' for 圣.\nHonorifics: 大人 is 'Lord', 'Milord', 'Excellency' or 'Sir' by context, never 'adult'; 前辈 Senior; 晚辈/后辈 Junior; 长老 Elder; 长辈 Elders or Senior generation; 老祖/始祖 Ancestor or Patriarch; 宗主/掌门 Sect Master or Sect Leader; 师兄/师姐 Senior Brother/Senior Sister; 师弟/师妹 Junior Brother/Junior Sister.\nA glossary term applies only where the Chinese uses it as that term; the same characters inside another word or phrase keep their ordinary meaning (怒海 the name vs. 怒海 'a furious sea'). A glossary entry marked female or male is a character of that gender: always refer to that character with she/her/hers or he/him/his, in every sentence and paragraph, including when the Chinese uses no pronoun."
+}

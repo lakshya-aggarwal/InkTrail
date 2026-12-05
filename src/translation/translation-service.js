@@ -1,5 +1,6 @@
 import { ConflictError, TranslationProviderError } from '../domain/errors.js';
 import { CARRYOVER_SEGMENTS, DEFAULT_CHUNK_SEGMENTS, chunkSegments, memoryPresentIn, readTranslationProfile, splitSegments } from './chunking.js';
+import { promptVersionFor } from './prompt-version.js';
 import { repairPronouns } from './pronouns.js';
 import { repairNumbers } from './numbers.js';
 import { repairChineseFragments } from './repair-chinese.js';
@@ -19,6 +20,12 @@ function withinTransaction(database, action) {
 
 export function createTranslationService({ database, repositories, provider, qualityChecker = checkTranslationQuality }) {
   return {
+    // True when this chapter already has a translation from this model and the novel's current prompt.
+    translationIsCurrent({ novelId, chapterNumber, model = provider.model }) {
+      const chapter = repositories.chapters.getSourcedChapter(novelId, chapterNumber);
+      return repositories.chapters.hasRevisionFor(chapter.id, model, promptVersionFor(readTranslationProfile(database, novelId)));
+    },
+
     async listModels() {
       if (typeof provider.listModels !== 'function') throw new TranslationProviderError('translation model list is unavailable');
       return { items: await provider.listModels(), defaultModel: provider.model };
@@ -93,11 +100,13 @@ export function createTranslationService({ database, repositories, provider, qua
             return { status: 'checkpoint_complete', revision, findings: [] };
           }
         }
-        const revision = repositories.chapters.addTranslationRevision({
+        // The stored revision also carries meta and a title; callers of this service keep the plain revision shape.
+        const { meta: _meta, translatedTitle: _title, ...revision } = repositories.chapters.addTranslationRevision({
           chapterId: chapter.id,
           translatedText: translation.paragraphs.join('\n\n'),
           provider: provider.provider,
-          model: translation.model ?? provider.model
+          model: translation.model ?? provider.model,
+          meta: { promptVersion: promptVersionFor(profile) }
         });
         return {
           revision,

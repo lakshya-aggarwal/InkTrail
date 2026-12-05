@@ -192,6 +192,13 @@ export function createChapterRepository(database, clock) {
       return revision;
     },
 
+    // True when some revision of the chapter came from this model with this prompt version, so a rerun can skip it.
+    // A failed attempt stores nothing, so it is tried again.
+    hasRevisionFor(chapterId, model, promptVersion) {
+      const id = requireId(chapterId, 'chapterId');
+      return database.prepare("select 1 from translation_revisions where chapter_id = ? and model = ? and json_extract(meta_json, '$.promptVersion') = ? limit 1").get(id, requireText(model, 'model'), requireText(promptVersion, 'promptVersion')) !== undefined;
+    },
+
     // The newest revision with the fields the plain reader shape leaves out; null when the chapter has none.
     getLatestRevisionDetail(chapterId) {
       const id = requireId(chapterId, 'chapterId');

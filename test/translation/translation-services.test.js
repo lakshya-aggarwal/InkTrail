@@ -436,3 +436,19 @@ test('Chinese the model leaves behind is repaired before quality findings are re
   assert.equal(result.revision.translatedText, 'They reached Xuantian Sect at dawn after a long march.\n\nSecond paragraph.');
   assert.deepEqual(result.findings, []);
 });
+
+test('a translation records its prompt version, and is current only for the same model and prompt', async (t) => {
+  const { database, repositories } = fixture();
+  t.after(() => database.close());
+  const novel = repositories.novels.createNovel({ title: 'Versioned' });
+  seededChapter(repositories, novel, 1);
+  const translate = createTranslationService({ database, repositories, provider: provider(['One.', 'Two.']) });
+  assert.equal(translate.translationIsCurrent({ novelId: novel.id, chapterNumber: 1 }), false);
+
+  await translate.translateChapter({ novelId: novel.id, chapterNumber: 1 });
+
+  assert.equal(translate.translationIsCurrent({ novelId: novel.id, chapterNumber: 1 }), true);
+  assert.equal(translate.translationIsCurrent({ novelId: novel.id, chapterNumber: 1, model: 'other-model' }), false);
+  database.prepare('update novels set translation_profile_json = ? where id = ?').run(JSON.stringify({ styleNotes: 'New rule.' }), novel.id);
+  assert.equal(translate.translationIsCurrent({ novelId: novel.id, chapterNumber: 1 }), false);
+});
