@@ -128,8 +128,10 @@ test('retries once with a repeat penalty when the first request is rejected, and
 });
 
 test('repair helpers map structured Ollama answers back to terms and paragraph ids', async () => {
+  let seenOptions;
   const provider = createOllamaTranslationProvider({
     fetch: async (url, options) => {
+      seenOptions = JSON.parse(options.body).options;
       const wantsTerms = JSON.parse(options.body).format.properties.items.items.required.includes('translation');
       const items = wantsTerms ? [{ id: 't1', translation: 'Xuantian Sect' }] : [{ id: 'p0', english: 'He shuttled.' }];
       return new Response(JSON.stringify({ response: JSON.stringify({ items }) }));
@@ -138,6 +140,7 @@ test('repair helpers map structured Ollama answers back to terms and paragraph i
 
   assert.deepEqual([...await provider.translateFragmentTerms(new Map([['玄天宗', '他们到达玄天宗。']]))], [['玄天宗', 'Xuantian Sect']]);
   assert.deepEqual([...await provider.rewriteParagraphs([{ id: 'p0', source: '他穿梭。', translation: 'He 穿梭ed.' }])], [['p0', 'He shuttled.']]);
+  assert.equal(seenOptions.num_predict, 3000);
 });
 
 test('retries once with a repeat penalty when the first answer is unusable', async () => {

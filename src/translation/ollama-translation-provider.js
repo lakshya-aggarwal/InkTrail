@@ -12,6 +12,9 @@ const MAX_CONTEXT_ITEMS = 3;
 const MAX_CONTEXT_CHARS = 6_000;
 const MAX_MEMORY_ENTRIES = 50;
 const MAX_STYLE_NOTES_CHARS = 8_000;
+// A repair answer lists a few paragraphs; without a cap a looping one keeps Ollama busy long after our timeout, and every
+// later request queues behind it (a 92 minute stall in the first full gate rerun).
+const REPAIR_MAX_TOKENS = 3_000;
 const REPEAT_PENALTY = 1.0;
 const LOOP_RETRY_REPEAT_PENALTY = 1.1;
 const MAX_MEMORY_FIELD_CHARS = 500;
@@ -320,7 +323,7 @@ export function createOllamaTranslationProvider({ fetch = globalThis.fetch, endp
       try {
         response = await fetch(url, {
           method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json' }, signal: controller.signal,
-          body: JSON.stringify({ model, prompt, stream: false, think: false, format: schema, options: { temperature: 0.1, repeat_penalty: REPEAT_PENALTY } })
+          body: JSON.stringify({ model, prompt, stream: false, think: false, format: schema, options: { temperature: 0.1, repeat_penalty: REPEAT_PENALTY, num_predict: REPAIR_MAX_TOKENS } })
         });
       } catch {
         fail(controller.signal.aborted ? 'Ollama repair timed out' : 'Ollama repair request failed');
