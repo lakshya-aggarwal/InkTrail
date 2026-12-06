@@ -48,7 +48,7 @@ test('uses a bounded structured Ollama request and returns only translated parag
   assert.equal(body.model, 'qwen2.5:72b');
   assert.equal(body.stream, false);
   assert.equal(body.format.additionalProperties, false);
-  assert.deepEqual(body.options, { temperature: 0.2, repeat_penalty: 1 });
+  assert.deepEqual(body.options, { temperature: 0.2, repeat_penalty: 1, num_predict: Math.ceil(input.originalChinese.length * 1.2) + 2 * 8 + 200 });
   assert.equal(body.format.properties.paragraphs.minItems, 2);
   assert.equal(body.format.properties.paragraphs.maxItems, 2);
 });
@@ -145,10 +145,28 @@ test('retries once with a repeat penalty when the first answer is unusable', asy
   const provider = createOllamaTranslationProvider({
     fetch: async (url, options) => {
       penalties.push(JSON.parse(options.body).options.repeat_penalty);
-      return penalties.length === 1 ? response(['One.', '']) : response(['One.', 'Two.']);
+      return penalties.length === 1 ? new Response(JSON.stringify({ response: '{"paragraphs": ["One."' })) : response(['One.', 'Two.']);
     }
   });
 
   assert.deepEqual((await provider.translate(input)).paragraphs, ['One.', 'Two.']);
   assert.deepEqual(penalties, [1, 1.1]);
+});
+
+test('a blank run at the end of the answer is translated again on its own, and a blank elsewhere is rejected', async () => {
+  const sources = [];
+  const provider = createOllamaTranslationProvider({
+    fetch: async (url, options) => {
+      const body = JSON.parse(options.body);
+      sources.push(body.format.properties.paragraphs.minItems);
+      return sources.length === 1 ? response(['One.', 'Two.', '']) : response(['Three.']);
+    }
+  });
+  const three = { ...input, originalChinese: '第一段。\n\n第二段。\n\n第三段。' };
+
+  assert.deepEqual((await provider.translate(three)).paragraphs, ['One.', 'Two.', 'Three.']);
+  assert.deepEqual(sources, [3, 1]);
+
+  const broken = createOllamaTranslationProvider({ fetch: async () => response(['One.', '', 'Three.']) });
+  await assert.rejects(() => broken.translate(three), /response is invalid/);
 });
