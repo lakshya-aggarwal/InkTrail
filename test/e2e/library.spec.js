@@ -1,4 +1,5 @@
 import { spawn } from 'node:child_process';
+import { makeEpub } from '../fixtures/make-epub.js';
 import { once } from 'node:events';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
@@ -81,4 +82,23 @@ test('novel details are fetched, edited and shown on the shelf', async ({ page }
   await expect(page.locator('.shelf-card', { hasText: title })).toContainText('Hand Written');
   await page.locator('.shelf-card', { hasText: title }).scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath('shelf.png') });
+});
+
+test('an EPUB is reviewed, imported and read from its first chapter', async ({ page }, testInfo) => {
+  const title = `Imported ${testInfo.project.name}`;
+  const buffer = makeEpub({ title, chapters: [['Chapter 12: Arrival', `Words for ${testInfo.project.name}.`], ['Chapter 13: Departure', 'The end.']] });
+  await page.goto('/');
+  await page.getByLabel('Import an English EPUB').setInputFiles({ name: 'book.epub', mimeType: 'application/epub+zip', buffer });
+  const review = page.getByRole('region', { name: 'Import a book' });
+  await expect(review.getByText('2 new, 0 already there.')).toBeVisible();
+  await review.getByLabel('Title').fill(`${title} renamed`);
+  await review.screenshot({ path: testInfo.outputPath('epub-review.png') });
+  await review.getByRole('button', { name: 'Import', exact: true }).click();
+  await expect(review.getByText('Imported 2 chapters.')).toBeVisible();
+  await page.getByRole('button', { name: `Open ${title} renamed` }).click();
+  await expect(page.getByRole('heading', { name: 'Chapter 12: Arrival' })).toBeVisible();
+  await expect(page.getByRole('region', { name: 'Translation workspace' })).toBeHidden();
+  await expect(page.getByText('English translation unavailable')).toBeHidden();
+  await expect(page.getByRole('heading', { name: 'Chapter 12: Arrival' })).toBeInViewport();
+  await page.screenshot({ path: testInfo.outputPath('epub-reader.png') });
 });

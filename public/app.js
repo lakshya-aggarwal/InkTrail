@@ -633,6 +633,76 @@ function shelfCard(entry) {
       element('div', { className: 'shelf-card-actions' }, openButton(entry, 'Open'), details, status)));
 }
 
+const epubFile = document.querySelector('#epub-file');
+const epubReview = document.querySelector('#epub-review');
+const epubSummary = document.querySelector('#epub-summary');
+const epubTarget = document.querySelector('#epub-target');
+const epubConfirm = document.querySelector('#epub-confirm');
+const epubTitle = document.querySelector('#epub-title');
+const epubTitleLabel = document.querySelector('#epub-title-label');
+const epubStatus = document.querySelector('#epub-status');
+let epubToken = 0;
+
+const epubRequest = (path, parameters, file) => request(`${path}?${new URLSearchParams(parameters)}`, { method: 'POST', headers: { 'content-type': 'application/epub+zip' }, body: file });
+
+function resetEpubImport(message = '') {
+  epubToken += 1;
+  epubFile.value = '';
+  epubReview.hidden = true;
+  epubStatus.textContent = message;
+}
+
+function renderEpubReview(preview) {
+  const list = (heading, { count, items }, line) => count === 0 ? [] : [element('details', {},
+    element('summary', { textContent: `${heading}: ${count}` }),
+    element('ul', {}, ...items.map((item) => element('li', { textContent: line(item) }))))];
+  epubSummary.replaceChildren(
+    element('p', { textContent: `${preview.title}${preview.author ? ` by ${preview.author}` : ''}. ${preview.chapterCount} chapters, numbered ${preview.firstChapterNumber} to ${preview.lastChapterNumber}.` }),
+    element('p', { textContent: preview.alreadyImported ? `This file is already in ${preview.alreadyImported.title}.` : `${preview.newCount} new, ${preview.identicalCount} already there.` }),
+    ...list('Kept as they are (not imported)', preview.conflicts, (item) => `${item.title}: ${item.reason}`),
+    ...list('Pages without a chapter number (not imported)', preview.skippedPages, (title) => title));
+  epubTarget.replaceChildren(element('option', { value: 'new', textContent: 'A new novel' }), ...preview.candidates.map((novel) => element('option', { value: novel.id, textContent: novel.title })));
+  epubTarget.value = preview.targetNovelId ?? 'new';
+  epubTitleLabel.hidden = epubTarget.value !== 'new';
+  epubTitle.value = preview.title;
+  epubConfirm.disabled = Boolean(preview.alreadyImported) || (!preview.targetNovelId && preview.newCount === 0);
+  epubReview.hidden = false;
+}
+
+async function previewEpub(novelId) {
+  const file = epubFile.files[0];
+  if (!file) return;
+  const token = ++epubToken;
+  epubConfirm.disabled = true;
+  epubStatus.textContent = 'Reading the book...';
+  try {
+    const preview = await epubRequest('/api/v1/epub-imports/preview', novelId ? { novelId } : {}, file);
+    if (token !== epubToken) return;
+    renderEpubReview(preview);
+    epubStatus.textContent = '';
+  } catch (error) {
+    if (token === epubToken) resetEpubImport(error.message);
+  }
+}
+
+epubFile.addEventListener('change', () => { epubReview.hidden = true; void previewEpub(); });
+epubTarget.addEventListener('change', () => { void previewEpub(epubTarget.value); });
+document.querySelector('#epub-cancel').addEventListener('click', () => resetEpubImport());
+epubConfirm.addEventListener('click', async () => {
+  const file = epubFile.files[0];
+  epubConfirm.disabled = true;
+  epubStatus.textContent = 'Importing...';
+  try {
+    const { importedCount } = await epubRequest('/api/v1/epub-imports', { novelId: epubTarget.value, fileName: file.name, ...(epubTarget.value === 'new' && epubTitle.value.trim() ? { title: epubTitle.value.trim() } : {}) }, file);
+    resetEpubImport(`Imported ${importedCount} chapters.`);
+    await refreshLibrary();
+    await refreshShelf();
+  } catch (error) {
+    epubStatus.textContent = error.message;
+    epubConfirm.disabled = false;
+  }
+});
+
 const detailsDialog = document.querySelector('#novel-details');
 const detailsTitle = document.querySelector('#details-title');
 const detailsView = document.querySelector('#details-view');
@@ -845,6 +915,8 @@ function renderChapter(chapter, { focus = false } = {}) {
   resetFeedbackForm();
   clearFeedbackStatus();
   chapterNumber.textContent = `Chapter ${chapter.chapterNumber}`;
+  // Imported books already name the number in their headings.
+  chapterNumber.hidden = !chapter.needsTranslation && new RegExp(`\\bchapter\\s*${chapter.chapterNumber}\\b`, 'i').test(chapter.title);
   const hasTranslation = Boolean(chapter.translatedText && chapter.translationRevisionId);
   chapterTitle.textContent = hasTranslation && chapter.translatedTitle ? chapter.translatedTitle : chapter.title;
   chapterText.replaceChildren(...chapter.paragraphs.map((paragraph, index) => {
@@ -852,12 +924,18 @@ function renderChapter(chapter, { focus = false } = {}) {
     bookmark.dataset.paragraph = index;
     return element('p', {}, paragraph, bookmark);
   }));
-  chapterText.lang = hasTranslation ? 'en' : 'zh';
-  translationStatus.textContent = hasTranslation ? '' : 'English translation unavailable. Showing the original Chinese.';
+  chapterText.lang = hasTranslation ? 'en' : chapter.sourceLanguage;
+  translationStatus.textContent = hasTranslation || !chapter.needsTranslation ? '' : 'English translation unavailable. Showing the original Chinese.';
   reportTranslation.hidden = !hasTranslation;
   setNavigationAvailability(chapter);
-  showWorkspace(chapter);
-  if (focus) { chapterTitle.focus({ preventScroll: true }); window.scrollTo(0, 0); }
+  if (chapter.needsTranslation) showWorkspace(chapter);
+  else hideWorkspace();
+  if (focus) {
+    chapterTitle.focus({ preventScroll: true });
+    // On narrow screens the shelf stacks above the reader, so the page top is not the chapter.
+    if (reader.offsetTop >= library.offsetTop + library.offsetHeight) reader.scrollIntoView();
+    else window.scrollTo(0, 0);
+  }
   restorePosition(chapter);
   endObserver.observe(chapterEnd);
   void refreshNovelBookmarks(chapter.novelId).catch((error) => { readerStatus.textContent = error.message; });
@@ -880,7 +958,8 @@ async function refreshLibrary() { novels = (await request('/api/v1/novels')).ite
 async function showChapter(novelId, number, options) { renderChapter(await request(`/api/v1/novels/${encodeURIComponent(novelId)}/chapters/${number}`), options); }
 
 async function openNovel(novelId) {
-  const number = novels.find((item) => item.id === novelId)?.readingProgress?.chapterNumber || 1;
+  const novel = novels.find((item) => item.id === novelId);
+  const number = novel?.readingProgress?.chapterNumber || novel?.firstChapterNumber || 1;
   setReaderState(novelId, number);
   renderLibrary();
   try {

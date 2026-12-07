@@ -29,6 +29,18 @@
           <label>Language<select id="filter-language"><option value="">All</option></select></label>
           <label>Sort by<select id="library-sort"><option value="opened">Last opened</option><option value="title">Title</option><option value="added">Date added</option><option value="progress">Progress</option></select></label>
         </form>
+        <section aria-label="Import a book" id="epub-import">
+          <label for="epub-file">Import an English EPUB</label>
+          <input accept=".epub,application/epub+zip" id="epub-file" type="file">
+          <div hidden id="epub-review">
+            <div id="epub-summary"></div>
+            <label for="epub-target">Add to</label>
+            <select id="epub-target"></select>
+            <label id="epub-title-label">Title<input id="epub-title" maxlength="500" type="text"></label>
+            <div class="epub-actions"><button id="epub-confirm" type="button">Import</button><button id="epub-cancel" type="button">Cancel</button></div>
+          </div>
+          <p id="epub-status" role="status"></p>
+        </section>
         <p id="home-status" role="status"></p>
         <div id="shelves"></div>
         <section aria-labelledby="all-bookmarks-title" id="all-bookmarks">

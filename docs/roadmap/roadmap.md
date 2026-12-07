@@ -81,6 +81,13 @@ service and place its SQLite data and EPUB exports in the application-data
 directory. It is deliberately a wrapper phase, not a Rust rewrite or public
 distribution path.
 
+## EPUB Import
+
+Done: English EPUB files are previewed and then imported. Chapter numbers come from the headings, existing chapters are
+never overwritten, and the same file is not imported twice. These books are read as they are, with no translation jobs.
+A new novel's title can be set at import. WuxiaWorld downloading is not built: its terms prohibit automated downloads.
+Not yet: renaming an existing novel, and EPUB export of books that have no translation.
+
 ## Novel Details From Sources
 
 Done: Kujiang book pages provide the original title, author, synopsis, publication status, tags and cover. Refresh is

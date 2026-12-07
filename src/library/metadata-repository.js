@@ -107,7 +107,7 @@ export function createMetadataRepository(database, clock) {
       return { contentType: row.content_type, image: row.image };
     },
 
-    saveFetched(novelId, source, { fields, tags }) {
+    saveFetched(novelId, source, { fields, tags }, { createTags = false } = {}) {
       const { tags_locked: tagsLocked } = requireNovel(novelId);
       transaction(() => {
         const before = valueFrom.get(novelId, 'summary_original', source)?.value;
@@ -119,6 +119,8 @@ export function createMetadataRepository(database, clock) {
         for (const alias of tags) {
           const found = findTag.get({ text: alias });
           if (found) addNovelTag.run(novelId, found.id, source, at);
+          // English subjects are usable as they are; only other spellings need review.
+          else if (createTags && !/\p{Script=Han}/u.test(alias)) addNovelTag.run(novelId, ensureTag(alias), source, at);
           else addUnmapped.run(novelId, alias, source, at);
         }
       });

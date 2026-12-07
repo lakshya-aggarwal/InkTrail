@@ -593,6 +593,60 @@ paths:
           description: Malformed HTTP requests can be rejected by Node before InkTrail routes them. No InkTrail JSON error body is guaranteed.
         '500':
           $ref: '#/components/responses/InternalError'
+  /api/v1/epub-imports/preview:
+    post:
+      operationId: previewEpubImport
+      summary: Report what an EPUB import would do, writing nothing
+      parameters:
+        - { name: novelId, in: query, required: false, schema: { type: string }, description: 'An EPUB novel to add to, or new. Preview matches by title when omitted.' }
+      requestBody:
+        required: true
+        content:
+          application/epub+zip:
+            schema: { type: string, format: binary }
+      responses:
+        '200':
+          description: The plan
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EpubImportPreview' }
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+  /api/v1/epub-imports:
+    post:
+      operationId: importEpub
+      summary: Import an English EPUB without overwriting existing chapters
+      parameters:
+        - { name: novelId, in: query, required: false, schema: { type: string }, description: 'An EPUB novel to add to, or new. Preview matches by title when omitted.' }
+        - { name: fileName, in: query, required: false, schema: { type: string } }
+        - { name: title, in: query, required: false, schema: { type: string, maxLength: 500 }, description: Title for a new novel }
+      requestBody:
+        required: true
+        content:
+          application/epub+zip:
+            schema: { type: string, format: binary }
+      responses:
+        '201':
+          description: Imported
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EpubImportResult' }
+        '200':
+          description: This file was imported before
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/EpubImportResult' }
+        '409':
+          description: Nothing new to import
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
   /api/v1/bookmarks:
     get:
       operationId: listBookmarks
@@ -1527,6 +1581,10 @@ components:
         - type: object
           required: [readingProgress]
           properties:
+            firstChapterNumber:
+              type: integer
+              minimum: 1
+              nullable: true
             readingProgress:
               type: object
               allOf:
@@ -1579,6 +1637,11 @@ components:
               type: array
               items: { type: string }
               description: Paragraphs as served. Bookmarks and reading positions index into this list.
+            sourceLanguage:
+              type: string
+            needsTranslation:
+              type: boolean
+              description: False when the book is already in the reading language.
             provider:
               type: string
               nullable: true
@@ -1742,6 +1805,56 @@ components:
       properties:
         alias: { type: string }
         tag: { type: string, nullable: true, maxLength: 60 }
+    EpubImportPreview:
+      type: object
+      required: [fileSha256, title, author, alreadyImported, targetNovelId, candidates, chapterCount, firstChapterNumber, lastChapterNumber, newCount, identicalCount, conflicts, skippedPages]
+      properties:
+        fileSha256: { type: string }
+        title: { type: string }
+        author: { type: string }
+        alreadyImported:
+          type: object
+          nullable: true
+          properties:
+            id: { type: string }
+            title: { type: string }
+        targetNovelId: { type: string, nullable: true }
+        candidates:
+          type: array
+          items:
+            type: object
+            properties:
+              id: { type: string }
+              title: { type: string }
+        chapterCount: { type: integer }
+        firstChapterNumber: { type: integer }
+        lastChapterNumber: { type: integer }
+        newCount: { type: integer }
+        identicalCount: { type: integer }
+        conflicts:
+          type: object
+          properties:
+            count: { type: integer }
+            items:
+              type: array
+              items:
+                type: object
+                properties:
+                  chapterNumber: { type: integer }
+                  title: { type: string }
+                  reason: { type: string }
+        skippedPages:
+          type: object
+          properties:
+            count: { type: integer }
+            items: { type: array, items: { type: string } }
+    EpubImportResult:
+      type: object
+      required: [novelId, importedCount, alreadyImported]
+      properties:
+        novelId: { type: string }
+        importedCount: { type: integer }
+        alreadyImported: { type: boolean }
     SetShelfStatusInput:
       type: object
       additionalProperties: false

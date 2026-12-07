@@ -5,11 +5,16 @@ export function createLibraryService(repositories, sourceImportService) {
   function withReadingProgress(novel) {
     return {
       ...novel,
+      firstChapterNumber: repositories.chapters.firstChapterNumber(novel.id),
       readingProgress: repositories.progress.getReadingProgress(novel.id)
     };
   }
 
   function getReaderChapter(novelId, chapterNumber) {
+    return { ...readChapter(novelId, chapterNumber), ...repositories.library?.getLanguage(novelId) };
+  }
+
+  function readChapter(novelId, chapterNumber) {
     const chapter = repositories.chapters.getReaderChapter(novelId, Number(chapterNumber));
     if (!chapter.translationRevisionId || !repositories.served) {
       return { ...chapter, paragraphs: splitParagraphs(chapter.translatedText ?? chapter.originalText) };

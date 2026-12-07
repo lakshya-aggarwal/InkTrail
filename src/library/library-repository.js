@@ -30,6 +30,7 @@ export function createLibraryRepository(database, clock) {
     ) p on p.novel_id = n.id
     order by n.created_at, n.id
   `);
+  const languages = database.prepare('select source_language, target_language from novels where id = ?');
   const updateStatus = database.prepare(`
     update library_entries set status = @status,
       finished_at = case when @status = 'completed' then coalesce(finished_at, @now) else null end
@@ -122,6 +123,11 @@ export function createLibraryRepository(database, clock) {
         chapterCount: row.chapter_count,
         readChapterCount: row.read_count
       }));
+    },
+
+    getLanguage(novelId) {
+      const row = languages.get(novelId);
+      return { sourceLanguage: row?.source_language ?? 'zh', needsTranslation: !row || row.source_language !== row.target_language };
     },
 
     setStatus(novelId, status) {

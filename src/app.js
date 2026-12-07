@@ -20,6 +20,7 @@ import { createServedTextService } from './corrections/served-text.js';
 import { createLibraryRepository } from './library/library-repository.js';
 import { createMetadataRepository } from './library/metadata-repository.js';
 import { createMetadataService } from './library/metadata-service.js';
+import { createEpubImportService } from './library/epub-import-service.js';
 import { createLibraryService } from './services/library-service.js';
 import { createAdapterRegistry } from './sources/adapter-registry.js';
 import { createKujiangAdapter } from './sources/kujiang-adapter.js';
@@ -120,11 +121,12 @@ export async function createApp({ databasePath, exportRoot = join(dirname(databa
     libraryService: createLibraryService(repositories, sourceImportService),
     translationService,
     feedbackVerificationService: createFeedbackVerificationService({ database, repositories }),
-    jobService: createJobService({ database, jobs: repositories.jobs, exports: repositories.exports, runner }),
+    jobService: createJobService({ database, library: repositories.library, jobs: repositories.jobs, exports: repositories.exports, runner }),
     sourceCatalogService,
     sourceResolutionService,
     metadataService: createMetadataService({ repositories, adapterRegistry, provider: translationProvider, readProfile: (novelId) => readTranslationProfile(database, novelId), clock }),
     epubBuilder,
+    epubImportService: createEpubImportService({ database, repositories, clock }),
     repositories
   });
   const server = createServer(async (request, response) => {

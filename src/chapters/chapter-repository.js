@@ -111,6 +111,7 @@ export function createChapterRepository(database, clock) {
     select id, chapter_id, revision, translated_text, provider, model, created_at
     from translation_revisions where chapter_id = ? order by revision desc limit 1
   `);
+  const firstChapter = database.prepare('select min(chapter_number) as number from chapters where novel_id = ?');
   const previousChapter = database.prepare('select chapter_number from chapters where novel_id = ? and chapter_number < ? order by chapter_number desc limit 1');
   const nextChapter = database.prepare('select chapter_number from chapters where novel_id = ? and chapter_number > ? order by chapter_number limit 1');
 
@@ -128,6 +129,8 @@ export function createChapterRepository(database, clock) {
   }
 
   return {
+    firstChapterNumber: (novelId) => firstChapter.get(novelId).number,
+
     recordChapter(input) {
       const { novelId, chapterNumber, title, originalText, sourceUrl: inputSourceUrl } = requireObject(input);
       requireId(novelId, 'novelId');

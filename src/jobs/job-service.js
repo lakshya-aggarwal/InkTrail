@@ -24,7 +24,7 @@ function delay(milliseconds) {
   return new Promise((resolve) => setTimeout(resolve, milliseconds));
 }
 
-export function createJobService({ database, jobs, exports, runner }) {
+export function createJobService({ library, database, jobs, exports, runner }) {
   function jobResource(job) {
     const { targetHash, idempotencyKey, claimToken, claimedAt, ...resource } = job;
     return { ...resource, attemptCount: jobs.listJobAttempts({ novelId: job.novelId, jobId: job.id }).length };
@@ -71,6 +71,7 @@ export function createJobService({ database, jobs, exports, runner }) {
     async createTranslationJob(input, idempotencyKey = null) {
       const { novelId, type, target } = requireObject(input);
       if (type !== 'translate_chapters') throw new ValidationError('job type must be translate_chapters');
+      if (library && !library.getLanguage(novelId).needsTranslation) throw new ConflictError('this novel is already in English');
       const canonicalTarget = canonicalizeChapterTarget(target);
       const existing = jobs.listJobs(novelId).find((job) => {
         if (job.type !== type) return false;

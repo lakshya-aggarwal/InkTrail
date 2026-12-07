@@ -261,7 +261,7 @@ test('library creates and displays a novel', async ({ page }) => {
   await expect(page.getByRole('button', { name: 'A new shelf entry' }).last()).toBeVisible();
 });
 
-test('reader navigation updates chapter, URL, scroll position, focus, and reading progress', async ({ page }) => {
+test('reader navigation updates chapter, URL, scroll position, focus, and reading progress', async ({ page }, testInfo) => {
   const novelId = await seedNovelWithChapters(page.request, { chapterNumbers: [1, 2] });
   await page.goto(`/?novel=${novelId}&chapter=1`);
 
@@ -270,7 +270,10 @@ test('reader navigation updates chapter, URL, scroll position, focus, and readin
 
   await expect(page).toHaveURL(new RegExp(`\\?novel=${novelId}&chapter=2$`));
   await expect(page.getByRole('heading', { name: 'Chapter 2 title' })).toBeVisible();
-  await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
+  // Side by side the page returns to the top; stacked, it returns to the top of the reader.
+  const readerTop = () => page.evaluate(() => Math.round(document.querySelector('#reader').getBoundingClientRect().top));
+  if (testInfo.project.name.startsWith('mobile')) await expect.poll(async () => Math.abs(await readerTop())).toBeLessThanOrEqual(1);
+  else await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
   await expect.poll(() => page.evaluate(() => document.activeElement?.id)).toBe('chapter-title');
   await expect.poll(() => readProgress(page.request, novelId)).toBe(2);
 });

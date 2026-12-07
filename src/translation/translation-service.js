@@ -36,6 +36,7 @@ export function createTranslationService({ database, repositories, provider, qua
     },
 
     async translateChapter({ novelId, chapterNumber, claim = null, model: model_ = undefined }) {
+      if (repositories.library && !repositories.library.getLanguage(novelId).needsTranslation) throw new ConflictError('this novel is already in English');
       const chapter = repositories.chapters.getSourcedChapter(novelId, chapterNumber);
       const priorContext = repositories.chapters.listPriorSourcedOriginalTexts(novelId, chapterNumber);
       const verifiedMemory = repositories.memory.listVerifiedMemoryEntries(novelId);

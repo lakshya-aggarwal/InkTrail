@@ -1,5 +1,5 @@
 import { ConflictError, NotFoundError, SourceFetchError, TranslationProviderError, ValidationError } from '../domain/errors.js';
-import { InvalidJsonError, readJson, UnsupportedMediaTypeError, writeJson } from './json.js';
+import { InvalidJsonError, readEpubBody, readJson, UnsupportedMediaTypeError, writeJson } from './json.js';
 
 function errorBody(code, message, retryable, resourceId) {
   return {
@@ -264,7 +264,7 @@ async function writeDownload(response, download, exportId) {
   });
 }
 
-export function createRouter({ libraryService, translationService, feedbackVerificationService, jobService, sourceCatalogService, sourceResolutionService, metadataService, epubBuilder, repositories }) {
+export function createRouter({ libraryService, translationService, feedbackVerificationService, jobService, sourceCatalogService, sourceResolutionService, metadataService, epubBuilder, epubImportService, repositories }) {
   return async function router(request, response) {
     const { method } = request;
     const { pathname, searchParams } = new URL(request.url ?? '/', 'http://localhost');
@@ -283,6 +283,20 @@ export function createRouter({ libraryService, translationService, feedbackVerif
     }
     if (method === 'POST' && pathname === '/api/v1/novels') {
       await handle(response, undefined, async () => writeJson(response, 201, libraryService.createNovel(await readJson(request))));
+      return;
+    }
+
+    if (method === 'POST' && (pathname === '/api/v1/epub-imports' || pathname === '/api/v1/epub-imports/preview')) {
+      await handle(response, undefined, async () => {
+        const buffer = await readEpubBody(request);
+        const novelId = searchParams.get('novelId');
+        if (pathname.endsWith('/preview')) {
+          writeJson(response, 200, epubImportService.preview(buffer, novelId));
+          return;
+        }
+        const result = epubImportService.import(buffer, { novelId, title: searchParams.get('title'), fileName: searchParams.get('fileName') ?? undefined });
+        writeJson(response, result.alreadyImported ? 200 : 201, result);
+      });
       return;
     }
 
