@@ -101,6 +101,12 @@ read progress, filters, sorting and catalog search. Reading position and
 bookmarks anchor to the chapter id and served paragraph index, and a browser
 test confirms both survive a server restart.
 
+## Search Inside Chapters
+
+Done: the English text the reader shows, including corrections, is searchable across all novels or one, with quoted
+phrases. A result opens at its paragraph without moving the saved reading place. The index updates in the background.
+Not yet: search of Chinese source text, and chapters with no English text are not findable.
+
 ## Later Boundaries
 
 1. Additional adapters and legacy import: migrate source sites one at a time

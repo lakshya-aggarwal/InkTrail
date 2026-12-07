@@ -38,7 +38,7 @@ test('a bookmark and the reading position survive a server restart', async ({ pa
     server = await startServer(dataDirectory, port);
 
     await page.goto(`${server.url}/`);
-    await page.getByRole('searchbox').fill('战神');
+    await page.getByRole('searchbox', { name: 'Search the catalog' }).fill('战神');
     await expect(page.locator('.shelf-card')).toHaveCount(1);
     await page.getByRole('button', { name: `Resume ${novel.title}` }).click();
     await expect(page.locator('#chapter-text p').nth(29)).toBeInViewport();
@@ -101,4 +101,37 @@ test('an EPUB is reviewed, imported and read from its first chapter', async ({ p
   await expect(page.getByText('English translation unavailable')).toBeHidden();
   await expect(page.getByRole('heading', { name: 'Chapter 12: Arrival' })).toBeInViewport();
   await page.screenshot({ path: testInfo.outputPath('epub-reader.png') });
+});
+
+test('a chapter search result opens at the passage without moving the saved place', async ({ page }, testInfo) => {
+  const word = testInfo.project.name.startsWith('mobile') ? 'quillfeather' : 'inkstone';
+  const filler = (label) => Array.from({ length: 40 }, (_, index) => `${label} filler paragraph ${index}.`);
+  const buffer = makeEpub({ title: `Search ${word}`, chapters: [['Chapter 1: Start', ...filler('First')], ['Chapter 2: Later', ...filler('Second'), `The ${word} lay on the desk.`, ...filler('After')]] });
+  const { novelId } = await (await page.request.post('/api/v1/epub-imports', { headers: { 'content-type': 'application/epub+zip' }, data: buffer })).json();
+  const saved = async () => (await (await page.request.get(`/api/v1/novels/${novelId}`)).json()).readingProgress;
+
+  await page.goto('/');
+  await page.getByLabel('Words to find').fill(word);
+  await page.getByRole('button', { name: 'Search', exact: true }).click();
+  await expect(page.locator('#find-results mark')).toHaveText(word);
+  await page.locator('#find').screenshot({ path: testInfo.outputPath('find.png') });
+  await page.getByRole('link', { name: `Search ${word}, Chapter 2: Later` }).click();
+  await expect(page.getByText(`The ${word} lay on the desk.`)).toBeInViewport();
+  await expect(page.getByText('Your saved place has not moved.')).toBeInViewport();
+  await page.screenshot({ path: testInfo.outputPath('peek.png') });
+  await page.mouse.wheel(0, 600);
+  await page.waitForTimeout(1_000);
+  expect(await saved()).toBeNull();
+  const opened = new URL(page.url());
+  opened.searchParams.set('p', '0');
+  await page.goto(opened.href);
+  await expect(page.locator('#chapter-title')).toBeInViewport();
+  await page.goBack();
+
+  await page.goBack();
+  await expect(page.getByLabel('Words to find')).toHaveValue(word);
+  await expect(page.getByRole('link', { name: `Search ${word}, Chapter 2: Later` })).toBeInViewport();
+  await page.getByRole('link', { name: `Search ${word}, Chapter 2: Later` }).click();
+  await page.getByRole('button', { name: 'Read from here' }).click();
+  await expect.poll(async () => (await saved())?.chapterNumber).toBe(2);
 });

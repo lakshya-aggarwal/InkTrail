@@ -61,11 +61,15 @@ test('migration creates library and source provenance tables', () => {
   const database = openDatabase({ databasePath: ':memory:' });
   migrate(database);
   // FTS5 creates shadow tables named novel_search_*; only the virtual table itself is part of the contract.
-  const names = database.prepare("select name from sqlite_master where type = 'table' and name not like 'novel_search\\_%' escape '\\'").all().map(({ name }) => name);
+  const names = database.prepare("select name from sqlite_master where type = 'table' and name not like 'novel_search\\_%' escape '\\' and name not in ('chapter_search_config', 'chapter_search_data', 'chapter_search_docsize', 'chapter_search_idx')").all().map(({ name }) => name);
 
   assert.deepEqual(names.sort(), [
     'bookmarks',
     'chapter_read_state',
+    'chapter_search',
+    'chapter_search_map',
+    'chapter_search_queue',
+    'chapter_search_stale_novels',
     'chapter_sources',
     'chapters',
     'corrections',
@@ -118,7 +122,7 @@ test('migrations are recorded once and source foreign keys are enforced', () => 
   migrate(database);
   migrate(database);
 
-  assert.equal(database.prepare('select count(*) as count from schema_migrations').get().count, 25);
+  assert.equal(database.prepare('select count(*) as count from schema_migrations').get().count, 26);
   assert.throws(() => database.prepare('insert into chapters (id, novel_id, chapter_number, title, created_at) values (?, ?, ?, ?, ?)').run('chapter-a', 'missing-novel', 1, 'One', '2026-10-11T00:00:00.000Z'));
   assert.throws(() => database.prepare(`
     insert into novel_sources (id, novel_id, site, external_novel_id, source_url, normalized_url, selected_at, created_at)

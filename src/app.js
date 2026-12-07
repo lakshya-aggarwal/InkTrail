@@ -25,6 +25,7 @@ import { createLibraryService } from './services/library-service.js';
 import { createAdapterRegistry } from './sources/adapter-registry.js';
 import { createKujiangAdapter } from './sources/kujiang-adapter.js';
 import { createIqiyiAdapter } from './sources/iqiyi-adapter.js';
+import { createChapterSearch } from './search/chapter-search.js';
 import { createSourceImportService } from './sources/source-import-service.js';
 import { createSourceIdentityRepository } from './sources/source-identity-repository.js';
 import { createSourceCatalogRepository } from './sources/source-catalog-repository.js';
@@ -117,6 +118,19 @@ export async function createApp({ databasePath, exportRoot = join(dirname(databa
     ...runnerOptions
   });
   await runner.start();
+  const chapterSearch = createChapterSearch({ database, served: repositories.served });
+  // Works through the index queue in slices small enough to keep requests responsive.
+  let indexTimer;
+  const indexSlice = () => {
+    let handled = 0;
+    try {
+      handled = chapterSearch.indexPending(25);
+    } catch (error) {
+      console.error(`chapter indexing paused: ${error.message}`);
+    }
+    indexTimer = setTimeout(indexSlice, handled > 0 ? 10 : 2_000).unref();
+  };
+  indexTimer = setTimeout(indexSlice, 0).unref();
   const router = createRouter({
     libraryService: createLibraryService(repositories, sourceImportService),
     translationService,
@@ -124,6 +138,7 @@ export async function createApp({ databasePath, exportRoot = join(dirname(databa
     jobService: createJobService({ database, library: repositories.library, jobs: repositories.jobs, exports: repositories.exports, runner }),
     sourceCatalogService,
     sourceResolutionService,
+    chapterSearch,
     metadataService: createMetadataService({ repositories, adapterRegistry, provider: translationProvider, readProfile: (novelId) => readTranslationProfile(database, novelId), clock }),
     epubBuilder,
     epubImportService: createEpubImportService({ database, repositories, clock }),
@@ -149,6 +164,7 @@ export async function createApp({ databasePath, exportRoot = join(dirname(databa
           serverError = error;
         }
         await runner.stop();
+        clearTimeout(indexTimer);
         database.close();
         if (serverError) throw serverError;
       })();

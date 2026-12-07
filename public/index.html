@@ -29,6 +29,17 @@
           <label>Language<select id="filter-language"><option value="">All</option></select></label>
           <label>Sort by<select id="library-sort"><option value="opened">Last opened</option><option value="title">Title</option><option value="added">Date added</option><option value="progress">Progress</option></select></label>
         </form>
+        <section aria-labelledby="find-title" id="find">
+          <h2 id="find-title">Search inside chapters</h2>
+          <form id="find-form" role="search">
+            <input aria-label="Words to find" id="find-query" maxlength="200" placeholder='Words, or a "quoted phrase"' type="search">
+            <select aria-label="Search in" id="find-novel"><option value="">All novels</option></select>
+            <button type="submit">Search</button>
+          </form>
+          <p id="find-status" role="status"></p>
+          <ol class="bookmark-list" id="find-results"></ol>
+          <button hidden id="find-more" type="button">Show more</button>
+        </section>
         <section aria-label="Import a book" id="epub-import">
           <label for="epub-file">Import an English EPUB</label>
           <input accept=".epub,application/epub+zip" id="epub-file" type="file">
@@ -139,6 +150,7 @@
           <summary>Bookmarks in this novel</summary>
           <ul class="bookmark-list" id="novel-bookmark-list"></ul>
         </details>
+        <div hidden id="peek-notice"><p>Viewing a search result. Your saved place has not moved.</p><button id="peek-keep" type="button">Read from here</button></div>
         <p id="chapter-number"></p>
         <h1 id="chapter-title" tabindex="-1">Choose a novel</h1>
         <article id="chapter-text"><p>Select a novel from your shelf to begin reading.</p></article>

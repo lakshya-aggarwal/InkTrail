@@ -116,7 +116,9 @@ function isIqiyiChapterUrl(value) {
   return /^https:\/\/wenxue\.iqiyi\.com\/book\/reader-[a-z0-9]+-[a-z0-9]+\.html(?:[?#].*)?$/i.test(value);
 }
 
-function setReaderState(novelId, chapter, { replace = false } = {}) { window.history[replace ? 'replaceState' : 'pushState']({}, '', `/?${new URLSearchParams({ novel: novelId, chapter: String(chapter) })}`); }
+// A chapter opened from a search result is looked at without moving the saved place.
+const peeking = () => new URLSearchParams(window.location.search).has('peek');
+function setReaderState(novelId, chapter, { replace = false, peek = false } = {}) { window.history[replace ? 'replaceState' : 'pushState']({}, '', `/?${new URLSearchParams({ novel: novelId, chapter: String(chapter), ...(peek ? { peek: '1' } : {}) })}`); }
 
 async function request(path, options) {
   const response = await fetch(path, options);
@@ -527,6 +529,7 @@ function topParagraph() {
 }
 
 function savePosition(chapter, { completed = false } = {}) {
+  if (peeking()) return;
   if (currentChapter !== chapter && currentChapter?.id !== chapter.id) return;
   if (reader.hidden || chapterText.children.length === 0) return;
   saveProgress(chapter.novelId, { chapterNumber: chapter.chapterNumber, sourceParagraph: topParagraph(), ...(completed ? { completed } : {}) })
@@ -543,8 +546,10 @@ function restorePosition(chapter) {
   const query = new URLSearchParams(window.location.search);
   const saved = novels.find((novel) => novel.id === chapter.novelId)?.readingProgress;
   const target = query.has('p') ? Number(query.get('p')) : saved?.chapterNumber === chapter.chapterNumber ? saved.sourceParagraph : 0;
-  if (query.has('p')) setReaderState(chapter.novelId, chapter.chapterNumber, { replace: true });
+  if (query.has('p')) setReaderState(chapter.novelId, chapter.chapterNumber, { replace: true, peek: peeking() });
   if (target > 0) chapterText.children[Math.min(target, chapterText.children.length - 1)]?.scrollIntoView({ block: 'start' });
+  // A link to the first paragraph must still land on the chapter, below the shelf and workspace.
+  else if (query.has('p')) (peeking() ? peekNotice : chapterTitle).scrollIntoView();
 }
 
 function bookmarkItem(bookmark) {
@@ -837,6 +842,7 @@ async function refreshShelf() {
 }
 
 async function showHome() {
+  restoreFind();
   stopTracking();
   endObserver.disconnect();
   currentChapter = null;
@@ -851,11 +857,72 @@ async function showHome() {
   } catch (error) { homeStatus.textContent = error.message; }
 }
 
+const peekNotice = document.querySelector('#peek-notice');
+const findForm = document.querySelector('#find-form');
+const findQuery = document.querySelector('#find-query');
+const findNovel = document.querySelector('#find-novel');
+const findStatus = document.querySelector('#find-status');
+const findResults = document.querySelector('#find-results');
+const findMore = document.querySelector('#find-more');
+let findToken = 0;
+
+function findItem(result) {
+  const href = `/?${new URLSearchParams({ novel: result.novelId, chapter: result.chapterNumber, p: result.paragraph, peek: '1' })}`;
+  return element('li', {},
+    element('a', { href, textContent: `${result.novelTitle}, ${result.chapterTitle}` }),
+    element('blockquote', {}, ...result.snippet.map((part) => part.match ? element('mark', { textContent: part.text }) : part.text)));
+}
+
+async function runFind({ more = false } = {}) {
+  const query = findQuery.value.trim();
+  const token = ++findToken;
+  const offset = more ? findResults.children.length : 0;
+  if (!more) findResults.replaceChildren();
+  findMore.hidden = true;
+  if (!query) { findStatus.textContent = ''; return; }
+  findStatus.textContent = 'Searching...';
+  try {
+    const { items, total, pending } = await request(`/api/v1/search?${new URLSearchParams({ q: query, offset, ...(findNovel.value ? { novelId: findNovel.value } : {}) })}`);
+    if (token !== findToken) return;
+    findResults.append(...items.map(findItem));
+    const found = total === 0 ? 'No chapters match.' : `${total} ${total === 1 ? 'chapter matches' : 'chapters match'}.`;
+    findStatus.textContent = pending > 0 ? `${found} Still indexing, so some chapters may be missing.` : found;
+    findMore.hidden = findResults.children.length >= total;
+  } catch (error) {
+    if (token === findToken) findStatus.textContent = error.message;
+  }
+}
+
+// The search lives in the address, so going back from a result shows it again.
+function restoreFind() {
+  const query = new URLSearchParams(window.location.search);
+  findNovel.replaceChildren(element('option', { value: '', textContent: 'All novels' }), ...novels.map((novel) => element('option', { value: novel.id, textContent: novel.title })));
+  findQuery.value = query.get('find') ?? '';
+  findNovel.value = query.get('in') ?? '';
+  // Coming back to a search returns to its results, not the top of the page.
+  void runFind().then(() => { if (query.has('find')) findForm.scrollIntoView(); });
+}
+
+findForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  const query = findQuery.value.trim();
+  window.history.replaceState({}, '', query ? `/?${new URLSearchParams({ find: query, ...(findNovel.value ? { in: findNovel.value } : {}) })}` : '/');
+  void runFind();
+});
+findMore.addEventListener('click', () => { void runFind({ more: true }); });
+document.querySelector('#peek-keep').addEventListener('click', () => {
+  if (!currentChapter) return;
+  setReaderState(currentChapter.novelId, currentChapter.chapterNumber, { replace: true });
+  peekNotice.hidden = true;
+  savePosition(currentChapter);
+});
+
 function showReaderMessage(title, message) {
   stopTracking();
   endObserver.disconnect();
   showView('reader');
   novelBookmarks.hidden = true;
+  peekNotice.hidden = true;
   currentChapter = null;
   chapterNumber.textContent = '';
   chapterTitle.textContent = title;
@@ -917,6 +984,7 @@ function renderChapter(chapter, { focus = false } = {}) {
   chapterNumber.textContent = `Chapter ${chapter.chapterNumber}`;
   // Imported books already name the number in their headings.
   chapterNumber.hidden = !chapter.needsTranslation && new RegExp(`\\bchapter\\s*${chapter.chapterNumber}\\b`, 'i').test(chapter.title);
+  peekNotice.hidden = !peeking();
   const hasTranslation = Boolean(chapter.translatedText && chapter.translationRevisionId);
   chapterTitle.textContent = hasTranslation && chapter.translatedTitle ? chapter.translatedTitle : chapter.title;
   chapterText.replaceChildren(...chapter.paragraphs.map((paragraph, index) => {
@@ -977,8 +1045,9 @@ async function navigate(direction) {
     const novelId = currentChapter.novelId;
     const chapter = await request(`/api/v1/novels/${encodeURIComponent(novelId)}/chapters/${number}`);
     stopTracking();
-    await saveProgress(novelId, { chapterNumber: number });
-    setReaderState(novelId, number);
+    const peek = peeking();
+    if (!peek) await saveProgress(novelId, { chapterNumber: number });
+    setReaderState(novelId, number, { peek });
     renderChapter(chapter, { focus: true });
     await refreshLibrary();
   } catch (error) { readerStatus.textContent = error.message; }

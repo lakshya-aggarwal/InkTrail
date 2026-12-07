@@ -264,7 +264,7 @@ async function writeDownload(response, download, exportId) {
   });
 }
 
-export function createRouter({ libraryService, translationService, feedbackVerificationService, jobService, sourceCatalogService, sourceResolutionService, metadataService, epubBuilder, epubImportService, repositories }) {
+export function createRouter({ libraryService, translationService, feedbackVerificationService, jobService, sourceCatalogService, sourceResolutionService, metadataService, epubBuilder, epubImportService, chapterSearch, repositories }) {
   return async function router(request, response) {
     const { method } = request;
     const { pathname, searchParams } = new URL(request.url ?? '/', 'http://localhost');
@@ -297,6 +297,15 @@ export function createRouter({ libraryService, translationService, feedbackVerif
         const result = epubImportService.import(buffer, { novelId, title: searchParams.get('title'), fileName: searchParams.get('fileName') ?? undefined });
         writeJson(response, result.alreadyImported ? 200 : 201, result);
       });
+      return;
+    }
+
+    if (method === 'GET' && pathname === '/api/v1/search') {
+      await handle(response, undefined, async () => writeJson(response, 200, chapterSearch.search({
+        query: searchParams.get('q') ?? '',
+        novelId: searchParams.get('novelId'),
+        offset: Number(searchParams.get('offset') ?? 0)
+      })));
       return;
     }
 

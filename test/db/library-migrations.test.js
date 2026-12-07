@@ -97,7 +97,7 @@ test('library migrations apply once and re-running migrate changes nothing', () 
   const first = { ...counts() };
   migrate(database);
   assert.deepEqual({ ...counts() }, first);
-  assert.equal(first.migrations, 25);
+  assert.equal(first.migrations, 26);
 });
 
 test('023 resyncs the progress anchor, backfills read chapters and covers new novels', (t) => {

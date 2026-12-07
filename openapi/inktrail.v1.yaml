@@ -647,6 +647,55 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
+  /api/v1/search:
+    get:
+      operationId: searchChapters
+      summary: Search inside the English text of chapters
+      parameters:
+        - name: q
+          in: query
+          required: true
+          description: Every word must appear. Words inside double quotes must appear together.
+          schema: {type: string, maxLength: 200}
+        - name: novelId
+          in: query
+          description: Limit the search to one novel.
+          schema: {type: string}
+        - name: offset
+          in: query
+          schema: {type: integer, minimum: 0, default: 0}
+      responses:
+        '200':
+          description: Up to 30 matching chapters, best first
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items, total, pending]
+                properties:
+                  total: {type: integer, description: Number of matching chapters}
+                  pending: {type: integer, description: Queued index updates not yet processed}
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [novelId, novelTitle, chapterNumber, chapterTitle, paragraph, snippet]
+                      properties:
+                        novelId: {type: string}
+                        novelTitle: {type: string}
+                        chapterNumber: {type: integer}
+                        chapterTitle: {type: string}
+                        paragraph: {type: integer, description: Zero-based served paragraph index of the passage}
+                        snippet:
+                          type: array
+                          items:
+                            type: object
+                            required: [text, match]
+                            properties:
+                              text: {type: string}
+                              match: {type: boolean}
+        '400':
+          $ref: '#/components/responses/ValidationError'
   /api/v1/bookmarks:
     get:
       operationId: listBookmarks
