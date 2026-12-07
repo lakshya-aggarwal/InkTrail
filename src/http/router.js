@@ -264,7 +264,7 @@ async function writeDownload(response, download, exportId) {
   });
 }
 
-export function createRouter({ libraryService, translationService, feedbackVerificationService, jobService, sourceCatalogService, sourceResolutionService, epubBuilder, repositories }) {
+export function createRouter({ libraryService, translationService, feedbackVerificationService, jobService, sourceCatalogService, sourceResolutionService, metadataService, epubBuilder, repositories }) {
   return async function router(request, response) {
     const { method } = request;
     const { pathname, searchParams } = new URL(request.url ?? '/', 'http://localhost');
@@ -330,6 +330,28 @@ export function createRouter({ libraryService, translationService, feedbackVerif
         response.end();
       });
       return;
+    }
+
+    const metadataMatch = /^\/api\/v1\/novels\/([^/]+)\/(metadata|metadata\/refresh|metadata\/unmapped-tags|cover)$/.exec(pathname);
+    if (metadataMatch) {
+      const [, encodedNovelId, resource] = metadataMatch;
+      const action = {
+        'GET metadata': async (novelId) => writeJson(response, 200, metadataService.get(novelId)),
+        'PATCH metadata': async (novelId) => writeJson(response, 200, metadataService.edit(novelId, await readObject(request))),
+        'POST metadata/refresh': async (novelId) => writeJson(response, 200, await metadataService.refresh(novelId)),
+        'POST metadata/unmapped-tags': async (novelId) => writeJson(response, 200, metadataService.resolveTag(novelId, await readObject(request))),
+        'GET cover': async (novelId) => {
+          const { contentType, image } = metadataService.getCover(novelId);
+          response.writeHead(200, { 'content-type': contentType, 'content-length': image.byteLength, 'x-content-type-options': 'nosniff' });
+          response.end(image);
+        }
+      }[`${method} ${resource}`];
+      if (action) {
+        const novelId = decodePathParameter(response, encodedNovelId);
+        if (novelId === undefined) return;
+        await handle(response, novelId, () => action(novelId));
+        return;
+      }
     }
 
     if (pathname === '/api/v1/jobs') {

@@ -126,3 +126,24 @@ input, select { background: #fffdf7; border: 1px solid var(--rule); color: var(-
 #library-filters input, #library-filters select { font-weight: 400; margin-top: 0.25rem; }
 .bookmark-list li > button { margin-top: 0.5rem; vertical-align: top; }
 .bookmark-list form { vertical-align: top; margin-top: 0.5rem; }
+img.cover { height: auto; object-fit: cover; width: 100%; }
+#novel-details { background: var(--paper); border: 1px solid var(--rule); color: inherit; max-height: 90vh; max-width: 40rem; padding: 1.25rem; width: calc(100% - 2rem); overflow-wrap: anywhere; }
+#novel-details header { align-items: start; display: flex; gap: 1rem; justify-content: space-between; }
+#novel-details h2 { font-size: 1.4rem; line-height: 1.25; margin: 0 0 1rem; }
+#novel-details h3 { font-size: 1.1rem; margin: 1.5rem 0 0.25rem; }
+#details-view img.cover { float: right; margin: 0 0 0.75rem 1rem; width: 7rem; }
+#novel-details dl { display: grid; gap: 0.25rem 1rem; grid-template-columns: max-content minmax(0, 1fr); font-family: system-ui, sans-serif; font-size: 0.9rem; }
+#novel-details dt { color: var(--muted-ink); }
+#novel-details dd { margin: 0; }
+#details-refresh { clear: both; display: block; }
+#details-status, .details-note, #details-review > p, #details-form > p { color: var(--muted-ink); font-family: system-ui, sans-serif; font-size: 0.9rem; }
+#details-unmapped { list-style: none; margin: 0; padding: 0; }
+#details-unmapped form { align-items: center; display: flex; flex-wrap: wrap; gap: 0.5rem; margin-bottom: 0.5rem; }
+#details-unmapped input { flex: 1 1 10rem; width: auto; }
+#details-editor { margin-top: 1rem; }
+#details-editor summary { color: var(--moss-dark); cursor: pointer; font-family: system-ui, sans-serif; font-weight: 700; }
+#details-form label { display: grid; gap: 0.25rem; }
+#details-form input, #details-form textarea { font-weight: 400; width: 100%; }
+@media (max-width: 44rem) { #details-view img.cover { display: block; float: none; margin: 0 0 0.75rem; } }
+#details-close { flex-shrink: 0; white-space: nowrap; }
+#novel-details h2 { min-width: 0; }

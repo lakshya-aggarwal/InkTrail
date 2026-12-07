@@ -81,6 +81,12 @@ service and place its SQLite data and EPUB exports in the application-data
 directory. It is deliberately a wrapper phase, not a Rust rewrite or public
 distribution path.
 
+## Novel Details From Sources
+
+Done: Kujiang book pages provide the original title, author, synopsis, publication status, tags and cover. Refresh is
+user-triggered with a one-minute cooldown. The synopsis is machine-translated by the local model and labelled as such.
+Hand edits are never overwritten. Covers are stored in the database. Not yet: metadata from iQiyi or other sites.
+
 ## Library, Progress, Bookmarks, And Catalog Search
 
 Complete. The library home groups novels by shelf with a continue-reading card,

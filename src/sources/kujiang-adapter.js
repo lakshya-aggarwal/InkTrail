@@ -452,6 +452,51 @@ export function parseKujiangCatalogHtml(html, canonicalBookUrl, maxCatalogEntrie
   return { site: SITE, externalNovelId, canonicalBookUrl: normalizedBookUrl, entries };
 }
 
+function metaContent(html, property) {
+  for (const meta of html.matchAll(/<meta\b((?:"[^"]*"|'[^']*'|[^'">])*)>/gi)) {
+    const attributes = attributesFrom(meta[1]);
+    if (attributes.property === property) return decodeEntities(attributes.content ?? '').trim();
+  }
+  return '';
+}
+
+const BOOK_STATUSES = { '连载': 'ongoing', '连载中': 'ongoing', '完结': 'completed', '完本': 'completed', '已完结': 'completed' };
+
+export function parseKujiangBookHtml(html) {
+  if (typeof html !== 'string') throw new ValidationError('source HTML must be text');
+  const visibleHtml = renderedHtml(html);
+  const title = metaContent(visibleHtml, 'og:novel:book_name') || metaContent(visibleHtml, 'og:title');
+  if (!title) throw new ValidationError('source HTML is not a book page');
+  const intro = matchingElement(visibleHtml, (tag, attributes) => attributes.id === 'book_intro');
+  const summary = (intro ? textFromHtml(intro.content) : metaContent(visibleHtml, 'og:description'))
+    .split('\n').map((line) => line.trim()).filter(Boolean).join('\n\n');
+  const tagList = matchingElement(visibleHtml, (tag, attributes) => tag === 'ul' && classes(attributes).has('kjaside-tagslist'));
+  const tags = tagList ? [...tagList.content.matchAll(/<li\b[^>]*>([\s\S]*?)<\/li\s*>/gi)].map((item) => textFromHtml(item[1])).filter((tag) => tag && tag.length <= 60) : [];
+  const status = metaContent(visibleHtml, 'og:novel:status');
+  return {
+    fields: {
+      title_original: title.slice(0, 500),
+      author: metaContent(visibleHtml, 'og:novel:author').slice(0, 500),
+      summary_original: summary.slice(0, 8_000),
+      status: BOOK_STATUSES[status] ?? status.slice(0, 500)
+    },
+    tags: [...new Set(tags)].slice(0, 40),
+    coverUrl: metaContent(visibleHtml, 'og:image') || null
+  };
+}
+
+// The cover URL comes from the page, so only the site's own image host is fetched.
+function isKujiangCoverUrl(value) {
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && !url.port && (url.hostname === 'kjcdn.com' || url.hostname.endsWith('.kjcdn.com'));
+  } catch {
+    return false;
+  }
+}
+
+const MAX_COVER_BYTES = 2_000_000;
+
 export function parseKujiangChapterHtml(html, sourceUrl) {
   const normalizedUrl = canonicalizeKujiangUrl(sourceUrl);
   if (!normalizedUrl) {
@@ -650,6 +695,33 @@ export function createKujiangAdapter({
       }
     },
     fetchCatalog,
+    supportsMetadata(bookUrl) {
+      return canonicalizeKujiangBookUrl(bookUrl) !== null;
+    },
+    async fetchMetadata(bookUrl) {
+      const normalizedBookUrl = canonicalizeKujiangBookUrl(bookUrl);
+      if (!normalizedBookUrl) throw new ValidationError('unsupported Kujiang book URL');
+      try {
+        return parseKujiangBookHtml(await fetchHtml(fetch, normalizedBookUrl, timeoutMs, maxBodyBytes, canonicalizeKujiangBookUrl));
+      } catch (error) {
+        if (error instanceof SourceFetchError) throw error;
+        throw new SourceFetchError('Kujiang book page could not be parsed', { cause: error });
+      }
+    },
+    async fetchCover(coverUrl) {
+      if (!isKujiangCoverUrl(coverUrl)) throw new SourceFetchError('Kujiang cover URL was rejected');
+      const response = await fetch(coverUrl, { headers: REQUEST_HEADERS, redirect: 'error', signal: AbortSignal.timeout(timeoutMs) });
+      const contentType = response.headers.get('content-type')?.split(';')[0].trim().toLowerCase();
+      if (!response.ok || !['image/jpeg', 'image/png', 'image/webp'].includes(contentType)) throw new SourceFetchError('Kujiang cover was not an image');
+      const chunks = [];
+      let size = 0;
+      for await (const chunk of response.body) {
+        size += chunk.byteLength;
+        if (size > MAX_COVER_BYTES) throw new SourceFetchError('Kujiang cover exceeds the size limit');
+        chunks.push(chunk);
+      }
+      return { contentType, image: Buffer.concat(chunks) };
+    },
     async discoverCatalogCandidates(evidence, requestedChapterNumber) {
       const normalizedEvidence = requireNormalizedEvidence(evidence);
       const chapterNumber = requirePositiveInteger(requestedChapterNumber, 'requested chapter number');

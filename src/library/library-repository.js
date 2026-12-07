@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { NotFoundError, ValidationError } from '../domain/errors.js';
+import { WINNER_ORDER } from './metadata-repository.js';
 
 export const SHELF_STATUSES = ['reading', 'plan_to_read', 'on_hold', 'completed', 'dropped'];
 const MAX_NOTE = 2_000;
@@ -13,8 +14,10 @@ function requireNote(value) {
 
 export function createLibraryRepository(database, clock) {
   const novelExists = database.prepare('select 1 from novels where id = ?');
+  const bestMetadata = (field) => `(select value from novel_metadata m where m.novel_id = n.id and m.field = '${field}' order by ${WINNER_ORDER} limit 1)`;
   const shelf = database.prepare(`
-    select n.id, n.title, n.source_language, e.status, e.added_at, e.last_opened_at,
+    select n.id, n.title, n.source_language, ${bestMetadata('author')} as author,
+      (select fetched_at from novel_covers v where v.novel_id = n.id) as cover_version, e.status, e.added_at, e.last_opened_at,
       p.chapter_number as current_chapter, p.updated_at as progress_updated_at,
       (select count(*) from chapters c where c.novel_id = n.id) as chapter_count,
       (select count(*) from chapter_read_state r where r.novel_id = n.id) as read_count,
@@ -33,13 +36,13 @@ export function createLibraryRepository(database, clock) {
     where novel_id = @novelId
   `);
 
-  const bestMetadata = (field) => `(select value from novel_metadata m where m.novel_id = n.id and m.field = '${field}' order by locked desc, fetched_at desc limit 1)`;
   const clearSearch = database.prepare('delete from novel_search');
   const fillSearch = database.prepare(`
     insert into novel_search (novel_id, title, title_original, author, summary, tags)
     select n.id, n.title || ' ' || coalesce(${bestMetadata('title_en')}, ''), ${bestMetadata('title_original')}, ${bestMetadata('author')},
       coalesce(${bestMetadata('summary_en')}, '') || ' ' || coalesce(${bestMetadata('summary_original')}, ''),
-      (select group_concat(t.name, ' ') from novel_tags nt join tags t on t.id = nt.tag_id where nt.novel_id = n.id)
+      (select group_concat(t.name || ' ' || coalesce((select group_concat(a.alias, ' ') from tag_aliases a where a.tag_id = t.id), ''), ' ')
+        from novel_tags nt join tags t on t.id = nt.tag_id where nt.novel_id = n.id)
     from novels n
   `);
   const matchSearch = database.prepare('select novel_id from novel_search where novel_search match ? order by rank');
@@ -108,6 +111,8 @@ export function createLibraryRepository(database, clock) {
         id: row.id,
         title: row.title,
         sourceLanguage: row.source_language,
+        author: row.author,
+        coverVersion: row.cover_version,
         status: row.status,
         tags: JSON.parse(row.tags_json),
         addedAt: row.added_at,

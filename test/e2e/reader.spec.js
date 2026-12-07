@@ -475,8 +475,8 @@ test('workspace queues the selected local Ollama model and retains durable statu
   await page.goto(`/?novel=${novelId}&chapter=1`);
 
   await expect(page.locator('#translation-workspace')).toBeVisible();
-  await expect(page.getByLabel('From')).toHaveValue('1');
-  await expect(page.getByLabel('To')).toHaveValue('1');
+  await expect(page.getByLabel('From', { exact: true })).toHaveValue('1');
+  await expect(page.getByLabel('To', { exact: true })).toHaveValue('1');
   await expect(page.getByLabel('Ollama model')).toHaveValue('fixture-model');
   await page.getByLabel('Ollama model').selectOption('fixture-large');
   const queued = page.waitForResponse((response) => response.request().method() === 'POST' && new URL(response.url()).pathname === '/api/v1/jobs');
@@ -820,8 +820,8 @@ test('stale source-resolution list refresh cannot update a newer workspace', asy
 test('workspace submits a huge chapter range without expanding it in the browser', async ({ page }, testInfo) => {
   const novelId = await seedSourcedChapters(page.request, { sourceUrls: [fixtureChapterUrl(testInfo, 16)] });
   await page.goto(`/?novel=${novelId}&chapter=1`);
-  await page.getByLabel('From').fill('1');
-  await page.getByLabel('To').fill('100000000');
+  await page.getByLabel('From', { exact: true }).fill('1');
+  await page.getByLabel('To', { exact: true }).fill('100000000');
 
   const queued = page.waitForRequest((request) => request.method() === 'POST' && new URL(request.url()).pathname === '/api/v1/jobs');
   await page.getByRole('button', { name: 'Queue translation' }).click();
@@ -876,13 +876,13 @@ test('workspace downloads an available EPUB while another chapter translates', a
   expect(directTranslation.ok(), await directTranslation.text()).toBeTruthy();
   await page.goto(`/?novel=${novelId}&chapter=1`);
 
-  await page.getByLabel('From').fill('2');
-  await page.getByLabel('To').fill('2');
+  await page.getByLabel('From', { exact: true }).fill('2');
+  await page.getByLabel('To', { exact: true }).fill('2');
   await page.getByRole('button', { name: 'Queue translation' }).click();
   await expect(page.getByRole('button', { name: 'Pause translation' })).toBeVisible();
 
-  await page.getByLabel('From').fill('1');
-  await page.getByLabel('To').fill('1');
+  await page.getByLabel('From', { exact: true }).fill('1');
+  await page.getByLabel('To', { exact: true }).fill('1');
   await page.getByRole('button', { name: 'Create EPUB' }).click();
   await expect(page.locator('#workspace-job-status')).toHaveText(/Translation is (queued|running|completed) after 1 attempt\./);
   const downloadLink = page.getByRole('link', { name: 'Download EPUB' });

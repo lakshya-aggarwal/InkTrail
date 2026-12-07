@@ -607,6 +607,102 @@ paths:
           description: Malformed HTTP requests can be rejected by Node before InkTrail routes them. No InkTrail JSON error body is guaranteed.
         '500':
           $ref: '#/components/responses/InternalError'
+  /api/v1/novels/{novelId}/metadata:
+    parameters:
+      - $ref: '#/components/parameters/NovelId'
+    get:
+      operationId: getNovelMetadata
+      summary: Read the winning metadata value for each field
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NovelMetadata' }
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: editNovelMetadata
+      summary: Edit metadata by hand; edits are never overwritten by a refresh
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/EditMetadataInput' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NovelMetadata' }
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+  /api/v1/novels/{novelId}/metadata/refresh:
+    parameters:
+      - $ref: '#/components/parameters/NovelId'
+    post:
+      operationId: refreshNovelMetadata
+      summary: Fetch metadata from the novel source and translate its summary
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NovelMetadata' }
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          description: No source of this novel provides metadata
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+        '502':
+          description: The source could not be fetched
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ErrorResponse' }
+  /api/v1/novels/{novelId}/metadata/unmapped-tags:
+    parameters:
+      - $ref: '#/components/parameters/NovelId'
+    post:
+      operationId: resolveUnmappedTag
+      summary: Name or dismiss an unknown source tag
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/ResolveTagInput' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/NovelMetadata' }
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+  /api/v1/novels/{novelId}/cover:
+    parameters:
+      - $ref: '#/components/parameters/NovelId'
+    get:
+      operationId: getNovelCover
+      summary: Read the locally stored cover image
+      responses:
+        '200':
+          description: The image
+          content:
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/png: { schema: { type: string, format: binary } }
+            image/webp: { schema: { type: string, format: binary } }
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/v1/novels/{novelId}/library-entry:
     parameters:
       - $ref: '#/components/parameters/NovelId'
@@ -1564,11 +1660,13 @@ components:
           format: date-time
     ShelfEntry:
       type: object
-      required: [id, title, sourceLanguage, status, tags, addedAt, lastOpenedAt, currentChapterNumber, currentChapterTitle, progressUpdatedAt, chapterCount, readChapterCount]
+      required: [id, title, sourceLanguage, author, coverVersion, status, tags, addedAt, lastOpenedAt, currentChapterNumber, currentChapterTitle, progressUpdatedAt, chapterCount, readChapterCount]
       properties:
         id: { type: string }
         title: { type: string }
         sourceLanguage: { type: string }
+        author: { type: string, nullable: true }
+        coverVersion: { type: string, format: date-time, nullable: true }
         status: { type: string, enum: [reading, plan_to_read, on_hold, completed, dropped] }
         tags: { type: array, items: { type: string } }
         addedAt: { type: string, format: date-time }
@@ -1608,6 +1706,42 @@ components:
       properties:
         novelId: { type: string }
         status: { type: string, enum: [reading, plan_to_read, on_hold, completed, dropped] }
+    NovelMetadata:
+      type: object
+      required: [novelId, fields, tags, tagsLocked, unmappedTags, hasCover, canRefresh]
+      properties:
+        novelId: { type: string }
+        fields:
+          type: object
+          description: Winning value per field (title_en, title_original, author, status, summary_en, summary_original)
+          additionalProperties:
+            type: object
+            required: [value, source, locked]
+            properties:
+              value: { type: string }
+              source: { type: string }
+              locked: { type: boolean }
+        tags: { type: array, items: { type: string } }
+        tagsLocked: { type: boolean }
+        unmappedTags: { type: array, items: { type: string } }
+        hasCover: { type: boolean }
+        canRefresh: { type: boolean }
+        warnings: { type: array, items: { type: string }, description: Present on refresh }
+    EditMetadataInput:
+      type: object
+      additionalProperties: false
+      properties:
+        fields:
+          type: object
+          description: A value locks the field; null or an empty string returns to the fetched value
+          additionalProperties: { type: string, nullable: true }
+        tags: { type: array, maxItems: 40, items: { type: string, maxLength: 60 } }
+    ResolveTagInput:
+      type: object
+      required: [alias, tag]
+      properties:
+        alias: { type: string }
+        tag: { type: string, nullable: true, maxLength: 60 }
     SetShelfStatusInput:
       type: object
       additionalProperties: false

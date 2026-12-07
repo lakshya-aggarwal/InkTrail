@@ -617,14 +617,110 @@ function shelfCard(entry) {
     } catch (error) { homeStatus.textContent = error.message; }
   });
   const opened = entry.lastOpenedAt ? `Last opened ${new Date(entry.lastOpenedAt).toLocaleDateString()}` : 'Not opened yet';
+  const cover = entry.coverVersion
+    ? element('img', { className: 'cover', alt: '', src: `${novelPath(entry.id)}/cover?v=${encodeURIComponent(entry.coverVersion)}` })
+    : element('span', { className: 'cover', ariaHidden: 'true', textContent: Array.from(entry.title)[0] });
+  const details = element('button', { type: 'button', textContent: 'Details', ariaLabel: `Details for ${entry.title}` });
+  details.addEventListener('click', () => { void openDetails(entry); });
+  const byline = [entry.author, entry.tags.join(', ')].filter(Boolean).join('. ');
   return element('li', { className: 'shelf-card' },
-    element('span', { className: 'cover', ariaHidden: 'true', textContent: Array.from(entry.title)[0] }),
+    cover,
     element('div', { className: 'shelf-card-body' },
       element('h3', { textContent: entry.title }),
+      ...(byline ? [element('p', { textContent: byline })] : []),
       element('progress', { max: Math.max(entry.chapterCount, 1), value: entry.readChapterCount, ariaLabel: `Chapters read in ${entry.title}` }),
       element('p', { textContent: `${entry.readChapterCount} of ${entry.chapterCount} chapters read. ${opened}.` }),
-      element('div', { className: 'shelf-card-actions' }, openButton(entry, 'Open'), status)));
+      element('div', { className: 'shelf-card-actions' }, openButton(entry, 'Open'), details, status)));
 }
+
+const detailsDialog = document.querySelector('#novel-details');
+const detailsTitle = document.querySelector('#details-title');
+const detailsView = document.querySelector('#details-view');
+const detailsReview = document.querySelector('#details-review');
+const detailsUnmapped = document.querySelector('#details-unmapped');
+const detailsRefresh = document.querySelector('#details-refresh');
+const detailsStatus = document.querySelector('#details-status');
+const detailsEditor = document.querySelector('#details-editor');
+const detailsForm = document.querySelector('#details-form');
+let detailsEntry = null;
+let detailsData = null;
+
+const formValue = (data, name) => name === 'tags' ? data.tags.join(', ') : data.fields[name]?.value ?? '';
+
+function renderDetails(data) {
+  detailsData = data;
+  const text = (name) => data.fields[name]?.value;
+  const facts = [['English title', text('title_en')], ['Original title', text('title_original')], ['Written by', text('author')], ['Publication status', text('status')?.replace(/^[a-z]/, (letter) => letter.toUpperCase())], ['Tags', data.tags.join(', ')]]
+    .filter(([, value]) => value)
+    .flatMap(([label, value]) => [element('dt', { textContent: label }), element('dd', { textContent: value })]);
+  const summary = text('summary_en') ?? text('summary_original');
+  const machine = data.fields.summary_en?.source === 'llm-translation';
+  detailsView.replaceChildren(
+    ...(data.hasCover ? [element('img', { className: 'cover', alt: `Cover of ${detailsEntry.title}`, src: `${novelPath(data.novelId)}/cover?v=${Date.now()}` })] : []),
+    ...(facts.length ? [element('dl', {}, ...facts)] : []),
+    ...(summary ? summary.split('\n\n').map((paragraph) => element('p', { textContent: paragraph })) : [element('p', { textContent: 'No summary yet.' })]),
+    ...(machine ? [element('p', { className: 'details-note', textContent: 'Machine translation of the source summary.' })] : []));
+  detailsReview.hidden = data.unmappedTags.length === 0;
+  detailsUnmapped.replaceChildren(...data.unmappedTags.map(reviewItem));
+  detailsRefresh.hidden = !data.canRefresh;
+  for (const field of detailsForm.querySelectorAll('[name]')) field.value = formValue(data, field.name);
+}
+
+// Runs one change for the open novel and ignores the answer if another novel was opened meanwhile.
+async function changeDetails(message, action) {
+  const entry = detailsEntry;
+  detailsStatus.textContent = message;
+  try {
+    const data = await action(`${novelPath(entry.id)}/metadata`);
+    if (entry !== detailsEntry) return;
+    renderDetails(data);
+    detailsStatus.textContent = data.warnings?.join(' ') ?? '';
+    await refreshShelf();
+  } catch (error) {
+    if (entry === detailsEntry) detailsStatus.textContent = error.message;
+  }
+}
+
+function reviewItem(alias) {
+  const input = element('input', { required: true, maxLength: 60, ariaLabel: `English name for ${alias}` });
+  const ignore = element('button', { type: 'button', textContent: 'Dismiss', ariaLabel: `Dismiss ${alias}` });
+  const resolve = (tag) => changeDetails('Saving...', (path) => jsonRequest(`${path}/unmapped-tags`, 'POST', { alias, tag }));
+  const form = element('form', {}, element('span', { textContent: alias }), input, element('button', { type: 'submit', textContent: 'Add tag' }), ignore);
+  form.addEventListener('submit', (event) => { event.preventDefault(); void resolve(input.value); });
+  ignore.addEventListener('click', () => { void resolve(null); });
+  return element('li', {}, form);
+}
+
+async function openDetails(entry) {
+  detailsEntry = entry;
+  detailsTitle.textContent = entry.title;
+  detailsView.replaceChildren();
+  detailsReview.hidden = true;
+  detailsRefresh.hidden = true;
+  detailsRefresh.disabled = false;
+  detailsEditor.open = false;
+  detailsStatus.textContent = 'Loading...';
+  detailsDialog.showModal();
+  detailsTitle.focus();
+  await changeDetails('Loading...', (path) => request(path));
+}
+
+document.querySelector('#details-close').addEventListener('click', () => detailsDialog.close());
+detailsDialog.addEventListener('close', () => { detailsEntry = null; });
+detailsRefresh.addEventListener('click', async () => {
+  detailsRefresh.disabled = true;
+  await changeDetails('Fetching details. Translating the summary can take a few minutes.', (path) => request(`${path}/refresh`, { method: 'POST' }));
+  detailsRefresh.disabled = false;
+});
+detailsForm.addEventListener('submit', (event) => {
+  event.preventDefault();
+  // Only changed fields are sent, so saving does not lock everything that was merely displayed.
+  const changed = [...detailsForm.querySelectorAll('[name]')].filter((field) => field.value !== formValue(detailsData, field.name));
+  const fields = Object.fromEntries(changed.filter((field) => field.name !== 'tags').map((field) => [field.name, field.value]));
+  const tagField = changed.find((field) => field.name === 'tags');
+  const tags = tagField?.value.split(',').map((tag) => tag.trim()).filter(Boolean);
+  void changeDetails('Saving...', (path) => jsonRequest(path, 'PATCH', { fields, ...(tags ? { tags } : {}) }));
+});
 
 function renderShelves() {
   const visible = shelfItems

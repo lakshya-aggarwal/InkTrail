@@ -147,6 +147,27 @@
         <nav aria-label="Chapter navigation at end of chapter" class="chapter-navigation chapter-navigation-end"><button type="button" data-direction="previous" aria-label="Previous chapter">Previous</button><button type="button" data-direction="next" aria-label="Next chapter">Next</button></nav>
       </section>
     </main>
+    <dialog aria-labelledby="details-title" id="novel-details">
+      <header><h2 id="details-title" tabindex="-1"></h2><button id="details-close" type="button">Close</button></header>
+      <div id="details-view"></div>
+      <section aria-label="Unrecognized tags" hidden id="details-review"><h3>Unrecognized tags</h3><p>Name each one in English, or dismiss it.</p><ul id="details-unmapped"></ul></section>
+      <button id="details-refresh" type="button">Refresh details from source</button>
+      <p id="details-status" role="status"></p>
+      <details id="details-editor">
+        <summary>Edit details</summary>
+        <form id="details-form">
+          <label>English title<input name="title_en" maxlength="500"></label>
+          <label>Original title<input name="title_original" maxlength="500"></label>
+          <label>Written by<input name="author" maxlength="500"></label>
+          <label>Publication status<input name="status" maxlength="500"></label>
+          <label>Tags<input name="tags" placeholder="Comma-separated"></label>
+          <label>English summary<textarea name="summary_en" maxlength="8000" rows="6"></textarea></label>
+          <label>Original summary<textarea name="summary_original" maxlength="8000" rows="4"></textarea></label>
+          <p>Your edits are kept when details are refreshed. Clear a field to go back to the source's value.</p>
+          <button type="submit">Save details</button>
+        </form>
+      </details>
+    </dialog>
     <script type="module" src="/app.js"></script>
   </body>
 </html>

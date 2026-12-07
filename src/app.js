@@ -18,6 +18,8 @@ import { createNovelRepository } from './novels/novel-repository.js';
 import { createProgressRepository } from './reading/progress-repository.js';
 import { createServedTextService } from './corrections/served-text.js';
 import { createLibraryRepository } from './library/library-repository.js';
+import { createMetadataRepository } from './library/metadata-repository.js';
+import { createMetadataService } from './library/metadata-service.js';
 import { createLibraryService } from './services/library-service.js';
 import { createAdapterRegistry } from './sources/adapter-registry.js';
 import { createKujiangAdapter } from './sources/kujiang-adapter.js';
@@ -32,6 +34,7 @@ import { createSourceResolutionRepository } from './sources/source-resolution-re
 import { createSourceResolutionService } from './sources/source-resolution-service.js';
 import { createOllamaTranslationProvider } from './translation/ollama-translation-provider.js';
 import { createQualityFindingRepository } from './translation/quality-finding-repository.js';
+import { readTranslationProfile } from './translation/chunking.js';
 import { createTranslationService } from './translation/translation-service.js';
 
 const browserAssets = new Map([
@@ -64,6 +67,7 @@ export async function createApp({ databasePath, exportRoot = join(dirname(databa
     chapters: createChapterRepository(database, clock),
     progress: createProgressRepository(database, clock),
     library: createLibraryRepository(database, clock),
+    metadata: createMetadataRepository(database, clock),
     sources: createSourceRepository(database, clock),
     findings: createQualityFindingRepository(database, clock),
     memory: createMemoryRepository(database, clock),
@@ -119,6 +123,7 @@ export async function createApp({ databasePath, exportRoot = join(dirname(databa
     jobService: createJobService({ database, jobs: repositories.jobs, exports: repositories.exports, runner }),
     sourceCatalogService,
     sourceResolutionService,
+    metadataService: createMetadataService({ repositories, adapterRegistry, provider: translationProvider, readProfile: (novelId) => readTranslationProfile(database, novelId), clock }),
     epubBuilder,
     repositories
   });

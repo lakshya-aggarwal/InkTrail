@@ -39,12 +39,23 @@ async function fixtureFetch(url) {
       headers: { 'content-type': 'text/html; charset=utf-8' }
     });
   }
+  if (/^https:\/\/www\.kujiang\.com\/book\/[1-9]\d*$/.test(value)) {
+    // The unknown tag differs per book so parallel browser projects do not resolve each other's.
+    const page = await readFile(new URL('../test/fixtures/kujiang/book.html', import.meta.url), 'utf8');
+    return new Response(page.replace('无敌流', `无敌流${value.split('/').at(-1)}`), {
+      headers: { 'content-type': 'text/html; charset=utf-8' }
+    });
+  }
+  if (value === 'https://bs.kjcdn.com/i/fixture/cover.png') {
+    const pixel = 'iVBORw0KGgoAAAANSUhEUgAAAAIAAAADCAIAAAA2iEnWAAAAEUlEQVR4nGPQSXkDQQw4WQA0mxLhcUvWMgAAAABJRU5ErkJggg==';
+    return new Response(Buffer.from(pixel, 'base64'), { headers: { 'content-type': 'image/png' } });
+  }
   if (value === catalogUrl) {
     return new Response(await readFile(catalogFixturePath, 'utf8'), {
       headers: { 'content-type': 'text/html; charset=utf-8' }
     });
   }
-  if (/^https:\/\/www\.kujiang\.com\/book\/8(?:101|201)\/catalog$/.test(value)) {
+  if (/^https:\/\/www\.kujiang\.com\/book\/8(?:101|201|801|802)\/catalog$/.test(value)) {
     const bookId = new URL(value).pathname.split('/')[2];
     return new Response(`<section class="kjsection-catalog"><a href="/book/${bookId}/100">第一章 起程</a><a href="/book/${bookId}/101">第二章 灯火</a></section>`, {
       headers: { 'content-type': 'text/html; charset=utf-8' }

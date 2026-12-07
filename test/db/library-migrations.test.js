@@ -61,8 +61,8 @@ test('bookmarks, tags, metadata and corrections enforce their constraints', () =
   assert.throws(() => database.prepare("insert into bookmarks (id, novel_id, chapter_id, source_paragraph, snippet, created_at, updated_at) values ('b2', 'n1', 'c1', -1, 'x', ?, ?)").run(now, now));
   assert.throws(() => database.prepare("insert into bookmarks (id, novel_id, chapter_id, source_paragraph, snippet, created_at, updated_at) values ('b3', 'n1', 'missing', 0, 'x', ?, ?)").run(now, now));
 
-  database.prepare("insert into tags (id, name, kind, created_at) values ('t1', 'Xuanhuan', 'genre', ?)").run(now);
-  database.prepare("insert into tag_aliases (alias, tag_id) values ('玄幻', 't1')").run();
+  database.prepare("insert into tags (id, name, kind, created_at) values ('t1', 'Isekai', 'genre', ?)").run(now);
+  database.prepare("insert into tag_aliases (alias, tag_id) values ('异界', 't1')").run();
   assert.throws(() => database.prepare("insert into tags (id, name, kind, created_at) values ('t2', 'Bad', 'nonsense', ?)").run(now));
   database.prepare("insert into novel_tags (novel_id, tag_id, source, created_at) values ('n1', 't1', 'kujiang', ?)").run(now);
   assert.throws(() => database.prepare("insert into novel_tags (novel_id, tag_id, source, created_at) values ('n1', 't1', 'manual', ?)").run(now));
@@ -97,7 +97,7 @@ test('library migrations apply once and re-running migrate changes nothing', () 
   const first = { ...counts() };
   migrate(database);
   assert.deepEqual({ ...counts() }, first);
-  assert.equal(first.migrations, 23);
+  assert.equal(first.migrations, 24);
 });
 
 test('023 resyncs the progress anchor, backfills read chapters and covers new novels', (t) => {

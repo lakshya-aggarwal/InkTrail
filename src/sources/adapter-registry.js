@@ -5,6 +5,9 @@ export function createAdapterRegistry(adapters) {
     },
     getCatalogAdapter(bookUrl) {
       return adapters.find((adapter) => adapter.supportsCatalog(bookUrl)) ?? null;
+    },
+    getMetadataAdapter(bookUrl) {
+      return adapters.find((adapter) => adapter.supportsMetadata?.(bookUrl)) ?? null;
     }
   };
 }
