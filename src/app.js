@@ -17,6 +17,7 @@ import { createMemoryRepository } from './memory/memory-repository.js';
 import { createNovelRepository } from './novels/novel-repository.js';
 import { createProgressRepository } from './reading/progress-repository.js';
 import { createServedTextService } from './corrections/served-text.js';
+import { createLibraryRepository } from './library/library-repository.js';
 import { createLibraryService } from './services/library-service.js';
 import { createAdapterRegistry } from './sources/adapter-registry.js';
 import { createKujiangAdapter } from './sources/kujiang-adapter.js';
@@ -62,6 +63,7 @@ export async function createApp({ databasePath, exportRoot = join(dirname(databa
     novels: createNovelRepository(database, clock),
     chapters: createChapterRepository(database, clock),
     progress: createProgressRepository(database, clock),
+    library: createLibraryRepository(database, clock),
     sources: createSourceRepository(database, clock),
     findings: createQualityFindingRepository(database, clock),
     memory: createMemoryRepository(database, clock),

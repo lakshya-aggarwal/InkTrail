@@ -81,6 +81,13 @@ service and place its SQLite data and EPUB exports in the application-data
 directory. It is deliberately a wrapper phase, not a Rust rewrite or public
 distribution path.
 
+## Library, Progress, Bookmarks, And Catalog Search
+
+Complete. The library home groups novels by shelf with a continue-reading card,
+read progress, filters, sorting and catalog search. Reading position and
+bookmarks anchor to the chapter id and served paragraph index, and a browser
+test confirms both survive a server restart.
+
 ## Later Boundaries
 
 1. Additional adapters and legacy import: migrate source sites one at a time

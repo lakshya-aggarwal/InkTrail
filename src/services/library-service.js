@@ -1,9 +1,33 @@
+import { splitParagraphs } from '../corrections/served-text.js';
+import { ValidationError } from '../domain/errors.js';
+
 export function createLibraryService(repositories, sourceImportService) {
   function withReadingProgress(novel) {
     return {
       ...novel,
       readingProgress: repositories.progress.getReadingProgress(novel.id)
     };
+  }
+
+  function getReaderChapter(novelId, chapterNumber) {
+    const chapter = repositories.chapters.getReaderChapter(novelId, Number(chapterNumber));
+    if (!chapter.translationRevisionId || !repositories.served) {
+      return { ...chapter, paragraphs: splitParagraphs(chapter.translatedText ?? chapter.originalText) };
+    }
+    const served = repositories.served.serve({ novelId, chapterId: chapter.id, originalText: chapter.originalText, revisionId: chapter.translationRevisionId });
+    return {
+      ...chapter,
+      translatedText: served.translatedText,
+      paragraphs: served.paragraphs,
+      ...(served.translatedTitle ? { translatedTitle: served.translatedTitle } : {})
+    };
+  }
+
+  function requireParagraph(chapter, index) {
+    if (!Number.isSafeInteger(index) || index < 0 || index >= chapter.paragraphs.length) {
+      throw new ValidationError('sourceParagraph is outside this chapter');
+    }
+    return chapter.paragraphs[index];
   }
 
   return {
@@ -23,19 +47,41 @@ export function createLibraryService(repositories, sourceImportService) {
       return repositories.chapters.recordChapter({ ...input, novelId });
     },
 
-    getReaderChapter(novelId, chapterNumber) {
-      const chapter = repositories.chapters.getReaderChapter(novelId, Number(chapterNumber));
-      if (!chapter.translationRevisionId || !repositories.served) return chapter;
-      const served = repositories.served.serve({ novelId, chapterId: chapter.id, originalText: chapter.originalText, revisionId: chapter.translationRevisionId });
-      return {
-        ...chapter,
-        translatedText: served.translatedText,
-        ...(served.translatedTitle ? { translatedTitle: served.translatedTitle } : {})
-      };
+    getReaderChapter,
+
+    listShelf(query) {
+      return repositories.library.listShelf(query).map((entry) => {
+        if (!entry.currentChapterNumber) return { ...entry, currentChapterTitle: null };
+        const chapter = getReaderChapter(entry.id, entry.currentChapterNumber);
+        return { ...entry, currentChapterTitle: chapter.translatedTitle ?? chapter.title };
+      });
+    },
+
+    setShelfStatus(novelId, input) {
+      return repositories.library.setStatus(novelId, input.status);
     },
 
     setReadingProgress(novelId, input) {
+      if (Number.isSafeInteger(input?.sourceParagraph)) requireParagraph(getReaderChapter(novelId, input.chapterNumber), input.sourceParagraph);
       return repositories.progress.setReadingProgress({ ...input, novelId });
+    },
+
+    listBookmarks(novelId) {
+      return repositories.library.listBookmarks(novelId);
+    },
+
+    addBookmark(novelId, { chapterNumber, sourceParagraph, note }) {
+      const chapter = getReaderChapter(novelId, chapterNumber);
+      const paragraph = requireParagraph(chapter, sourceParagraph);
+      return repositories.library.addBookmark({ novelId, chapterId: chapter.id, sourceParagraph, paragraph, note });
+    },
+
+    setBookmarkNote(novelId, bookmarkId, input) {
+      return repositories.library.setBookmarkNote(novelId, bookmarkId, input.note);
+    },
+
+    removeBookmark(novelId, bookmarkId) {
+      repositories.library.removeBookmark(novelId, bookmarkId);
     },
 
     async importSourceChapter(novelId, input) {

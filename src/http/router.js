@@ -286,6 +286,52 @@ export function createRouter({ libraryService, translationService, feedbackVerif
       return;
     }
 
+    if (method === 'GET' && pathname === '/api/v1/library') {
+      await handle(response, undefined, async () => writeJson(response, 200, { items: libraryService.listShelf(searchParams.get('q') ?? '') }));
+      return;
+    }
+    if (method === 'GET' && pathname === '/api/v1/bookmarks') {
+      await handle(response, undefined, async () => writeJson(response, 200, { items: libraryService.listBookmarks() }));
+      return;
+    }
+
+    const shelfEntryMatch = /^\/api\/v1\/novels\/([^/]+)\/library-entry$/.exec(pathname);
+    if (method === 'PATCH' && shelfEntryMatch) {
+      const novelId = decodePathParameter(response, shelfEntryMatch[1]);
+      if (novelId === undefined) return;
+      await handle(response, novelId, async () => writeJson(response, 200, libraryService.setShelfStatus(novelId, await readObject(request))));
+      return;
+    }
+
+    const bookmarkCollectionMatch = /^\/api\/v1\/novels\/([^/]+)\/bookmarks$/.exec(pathname);
+    if (bookmarkCollectionMatch && (method === 'GET' || method === 'POST')) {
+      const novelId = decodePathParameter(response, bookmarkCollectionMatch[1]);
+      if (novelId === undefined) return;
+      await handle(response, novelId, async () => {
+        if (method === 'GET') writeJson(response, 200, { items: libraryService.listBookmarks(novelId) });
+        else writeJson(response, 201, libraryService.addBookmark(novelId, await readObject(request)));
+      });
+      return;
+    }
+
+    const bookmarkMatch = /^\/api\/v1\/novels\/([^/]+)\/bookmarks\/([^/]+)$/.exec(pathname);
+    if (bookmarkMatch && (method === 'PATCH' || method === 'DELETE')) {
+      const novelId = decodePathParameter(response, bookmarkMatch[1]);
+      if (novelId === undefined) return;
+      const bookmarkId = decodePathParameter(response, bookmarkMatch[2]);
+      if (bookmarkId === undefined) return;
+      await handle(response, bookmarkId, async () => {
+        if (method === 'PATCH') {
+          writeJson(response, 200, libraryService.setBookmarkNote(novelId, bookmarkId, await readObject(request)));
+          return;
+        }
+        libraryService.removeBookmark(novelId, bookmarkId);
+        response.writeHead(204);
+        response.end();
+      });
+      return;
+    }
+
     if (pathname === '/api/v1/jobs') {
       if (method === 'GET') {
         await handle(response, undefined, async () => writeJson(response, 200, { items: jobService.listJobs(queryValue(searchParams, 'novelId')) }));

@@ -97,5 +97,25 @@ test('library migrations apply once and re-running migrate changes nothing', () 
   const first = { ...counts() };
   migrate(database);
   assert.deepEqual({ ...counts() }, first);
-  assert.equal(first.migrations, 22);
+  assert.equal(first.migrations, 23);
+});
+
+test('023 resyncs the progress anchor, backfills read chapters and covers new novels', (t) => {
+  const database = openDatabase({ databasePath: ':memory:' });
+  t.after(() => database.close());
+  migrate(database);
+  // Rewind to the state 022 left: no trigger, an anchor that the old reader never moved.
+  database.exec(`
+    drop trigger library_entry_for_new_novel;
+    delete from schema_migrations where version = 23;
+    insert into novels (id, title, created_at, updated_at) values ('n', 'N', '2026-01-01', '2026-01-01');
+    insert into chapters (id, novel_id, chapter_number, title, original_text, created_at) values
+      ('c1', 'n', 1, 'a', 'x', '2026-01-01'), ('c2', 'n', 2, 'b', 'x', '2026-01-01'), ('c3', 'n', 3, 'c', 'x', '2026-01-01');
+    insert into reading_progress (novel_id, chapter_number, chapter_id, updated_at) values ('n', 3, 'c1', '2026-02-01');
+  `);
+  migrate(database);
+
+  assert.equal(database.prepare('select chapter_id from reading_progress').get().chapter_id, 'c3');
+  assert.deepEqual(database.prepare('select chapter_id from chapter_read_state order by 1').all().map((row) => row.chapter_id), ['c1', 'c2']);
+  assert.equal(database.prepare('select last_opened_at from library_entries').get().last_opened_at, '2026-02-01');
 });

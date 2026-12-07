@@ -1,5 +1,8 @@
 import { createServeCorrector } from './serve-corrections.js';
 
+// A bookmark or reading position is an index into this list, so everything that shows paragraphs must use it.
+export const splitParagraphs = (text) => text.split(/\n\s*\n/).map((paragraph) => paragraph.trim()).filter(Boolean);
+
 // Turns a stored revision into what a reader or an EPUB shows: the English title, plus the novel's serve-time
 // corrections and glossary terms. Stored text is never rewritten. A novel with no rules is served exactly as stored,
 // so novels translated by InkTrail itself are unaffected.
@@ -48,7 +51,7 @@ export function createServedTextService(database) {
       if (!revision) return null;
       const title = revision.translated_title ?? latestTitle.get(chapterId)?.translated_title ?? null;
       const corrector = correctorFor(novelId);
-      if (!corrector) return { translatedText: revision.translated_text, translatedTitle: title };
+      if (!corrector) return { translatedText: revision.translated_text, translatedTitle: title, paragraphs: splitParagraphs(revision.translated_text) };
 
       const meta = safeJson(revision.meta_json);
       const translations = meta.translationParagraphs ?? revision.translated_text.split('\n\n');
@@ -57,8 +60,10 @@ export function createServedTextService(database) {
         title: title ?? '',
         paragraphs: translations.map((translation, index) => ({ source: sources[index] ?? '', translation }))
       });
+      const paragraphs = served.paragraphs.map((paragraph) => paragraph.translation);
       return {
-        translatedText: served.paragraphs.map((paragraph) => paragraph.translation).join('\n\n'),
+        paragraphs,
+        translatedText: paragraphs.join('\n\n'),
         translatedTitle: served.title || null
       };
     }

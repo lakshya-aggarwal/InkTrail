@@ -63,6 +63,30 @@ const sourceChapterNumber = document.querySelector('#source-chapter-number');
 const importSourceChapter = document.querySelector('#import-source-chapter');
 const sourceChapterImportStatus = document.querySelector('#source-chapter-import-status');
 
+const home = document.querySelector('#home');
+const homeStatus = document.querySelector('#home-status');
+const continueReading = document.querySelector('#continue-reading');
+const libraryFilters = document.querySelector('#library-filters');
+const librarySearch = document.querySelector('#library-search');
+const filterStatus = document.querySelector('#filter-status');
+const filterTag = document.querySelector('#filter-tag');
+const filterLanguage = document.querySelector('#filter-language');
+const librarySort = document.querySelector('#library-sort');
+const shelves = document.querySelector('#shelves');
+const allBookmarkList = document.querySelector('#all-bookmark-list');
+const novelBookmarks = document.querySelector('#novel-bookmarks');
+const novelBookmarkList = document.querySelector('#novel-bookmark-list');
+const chapterEnd = document.querySelector('.chapter-navigation-end');
+
+const shelfNames = { reading: 'Reading', plan_to_read: 'Plan to read', on_hold: 'On hold', completed: 'Completed', dropped: 'Dropped' };
+let shelfItems = [];
+let homeToken = 0;
+let searchTimer = null;
+let positionTimer = null;
+let readTimer = null;
+let progressQueue = Promise.resolve();
+history.scrollRestoration = 'manual';
+
 let novels = [];
 let currentChapter = null;
 let workspacePoll = null;
@@ -92,7 +116,7 @@ function isIqiyiChapterUrl(value) {
   return /^https:\/\/wenxue\.iqiyi\.com\/book\/reader-[a-z0-9]+-[a-z0-9]+\.html(?:[?#].*)?$/i.test(value);
 }
 
-function setReaderState(novelId, chapter) { window.history.pushState({}, '', `/?${new URLSearchParams({ novel: novelId, chapter: String(chapter) })}`); }
+function setReaderState(novelId, chapter, { replace = false } = {}) { window.history[replace ? 'replaceState' : 'pushState']({}, '', `/?${new URLSearchParams({ novel: novelId, chapter: String(chapter) })}`); }
 
 async function request(path, options) {
   const response = await fetch(path, options);
@@ -463,7 +487,209 @@ function setNavigationAvailability(chapter) {
   }
 }
 
+function element(tag, properties = {}, ...children) {
+  const node = Object.assign(document.createElement(tag), properties);
+  node.append(...children);
+  return node;
+}
+
+function jsonRequest(path, method, body) {
+  return request(path, { method, headers: { 'content-type': 'application/json' }, body: JSON.stringify(body) });
+}
+
+const novelPath = (novelId) => `/api/v1/novels/${encodeURIComponent(novelId)}`;
+
+function stopTracking() {
+  window.clearTimeout(positionTimer);
+  window.clearTimeout(readTimer);
+  positionTimer = null;
+}
+
+function showView(view) {
+  home.hidden = view !== 'home';
+  reader.hidden = view !== 'reader';
+}
+
+// Saves run one at a time so an older position can never land after a newer one.
+function saveProgress(novelId, body) {
+  const saved = progressQueue.then(() => jsonRequest(`${novelPath(novelId)}/reading-progress`, 'PATCH', body));
+  progressQueue = saved.catch(() => {});
+  return saved.then(({ readingProgress }) => {
+    const novel = novels.find((item) => item.id === novelId);
+    if (novel) novel.readingProgress = readingProgress;
+  });
+}
+
+function topParagraph() {
+  const paragraphs = [...chapterText.children];
+  const index = paragraphs.findIndex((paragraph) => paragraph.getBoundingClientRect().bottom > 40);
+  return index === -1 ? paragraphs.length - 1 : index;
+}
+
+function savePosition(chapter, { completed = false } = {}) {
+  if (currentChapter !== chapter && currentChapter?.id !== chapter.id) return;
+  if (reader.hidden || chapterText.children.length === 0) return;
+  saveProgress(chapter.novelId, { chapterNumber: chapter.chapterNumber, sourceParagraph: topParagraph(), ...(completed ? { completed } : {}) })
+    .catch((error) => { readerStatus.textContent = error.message; });
+}
+
+const endObserver = new IntersectionObserver(([entry]) => {
+  window.clearTimeout(readTimer);
+  const chapter = currentChapter;
+  if (entry.isIntersecting && chapter) readTimer = window.setTimeout(() => savePosition(chapter, { completed: true }), 1_000);
+});
+
+function restorePosition(chapter) {
+  const query = new URLSearchParams(window.location.search);
+  const saved = novels.find((novel) => novel.id === chapter.novelId)?.readingProgress;
+  const target = query.has('p') ? Number(query.get('p')) : saved?.chapterNumber === chapter.chapterNumber ? saved.sourceParagraph : 0;
+  if (query.has('p')) setReaderState(chapter.novelId, chapter.chapterNumber, { replace: true });
+  if (target > 0) chapterText.children[Math.min(target, chapterText.children.length - 1)]?.scrollIntoView({ block: 'start' });
+}
+
+function bookmarkItem(bookmark) {
+  const where = `${bookmark.novelTitle}, ${bookmark.chapterTitle}, paragraph ${bookmark.sourceParagraph + 1}`;
+  const jump = element('a', { href: `/?${new URLSearchParams({ novel: bookmark.novelId, chapter: bookmark.chapterNumber, p: bookmark.sourceParagraph })}`, textContent: where });
+  const note = element('input', { value: bookmark.note, maxLength: 2000, placeholder: 'Add a note', ariaLabel: `Note for ${where}` });
+  const status = element('span', { className: 'bookmark-status', role: 'status' });
+  const form = element('form', {}, note, element('button', { type: 'submit', textContent: 'Save note' }));
+  const remove = element('button', { type: 'button', textContent: 'Remove' });
+  const item = element('li', {}, jump, element('blockquote', { textContent: bookmark.snippet }), form, remove, status);
+  const path = `${novelPath(bookmark.novelId)}/bookmarks/${encodeURIComponent(bookmark.id)}`;
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    try {
+      await jsonRequest(path, 'PATCH', { note: note.value });
+      status.textContent = 'Note saved.';
+    } catch (error) { status.textContent = error.message; }
+  });
+  remove.addEventListener('click', async () => {
+    if (!window.confirm('Remove this bookmark and its note?')) return;
+    try {
+      await request(path, { method: 'DELETE' });
+      item.remove();
+    } catch (error) { status.textContent = error.message; }
+  });
+  return item;
+}
+
+async function refreshNovelBookmarks(novelId) {
+  const { items } = await request(`${novelPath(novelId)}/bookmarks`);
+  if (readerState()?.novelId !== novelId) return;
+  novelBookmarks.hidden = items.length === 0;
+  novelBookmarkList.replaceChildren(...items.map(bookmarkItem));
+}
+
+async function addBookmark(sourceParagraph) {
+  const chapter = currentChapter;
+  if (!chapter) return;
+  try {
+    await jsonRequest(`${novelPath(chapter.novelId)}/bookmarks`, 'POST', { chapterNumber: chapter.chapterNumber, sourceParagraph });
+    await refreshNovelBookmarks(chapter.novelId);
+    novelBookmarks.open = true;
+    readerStatus.textContent = '';
+    translationStatus.textContent = `Paragraph ${sourceParagraph + 1} bookmarked.`;
+  } catch (error) { readerStatus.textContent = error.message; }
+}
+
+const progressShare = (entry) => entry.chapterCount === 0 ? 0 : entry.readChapterCount / entry.chapterCount;
+
+const shelfOrder = {
+  opened: (a, b) => (b.lastOpenedAt ?? '').localeCompare(a.lastOpenedAt ?? ''),
+  title: (a, b) => a.title.localeCompare(b.title),
+  added: (a, b) => b.addedAt.localeCompare(a.addedAt),
+  progress: (a, b) => progressShare(b) - progressShare(a)
+};
+
+function openButton(entry, label) {
+  const button = element('button', { type: 'button', textContent: label, ariaLabel: `${label} ${entry.title}` });
+  button.dataset.novelId = entry.id;
+  return button;
+}
+
+function shelfCard(entry) {
+  const status = element('select', { ariaLabel: `Shelf for ${entry.title}` }, ...Object.entries(shelfNames).map(([value, textContent]) => element('option', { value, textContent })));
+  status.value = entry.status;
+  status.addEventListener('change', async () => {
+    try {
+      await jsonRequest(`${novelPath(entry.id)}/library-entry`, 'PATCH', { status: status.value });
+      await refreshShelf();
+    } catch (error) { homeStatus.textContent = error.message; }
+  });
+  const opened = entry.lastOpenedAt ? `Last opened ${new Date(entry.lastOpenedAt).toLocaleDateString()}` : 'Not opened yet';
+  return element('li', { className: 'shelf-card' },
+    element('span', { className: 'cover', ariaHidden: 'true', textContent: Array.from(entry.title)[0] }),
+    element('div', { className: 'shelf-card-body' },
+      element('h3', { textContent: entry.title }),
+      element('progress', { max: Math.max(entry.chapterCount, 1), value: entry.readChapterCount, ariaLabel: `Chapters read in ${entry.title}` }),
+      element('p', { textContent: `${entry.readChapterCount} of ${entry.chapterCount} chapters read. ${opened}.` }),
+      element('div', { className: 'shelf-card-actions' }, openButton(entry, 'Open'), status)));
+}
+
+function renderShelves() {
+  const visible = shelfItems
+    .filter((entry) => (!filterStatus.value || entry.status === filterStatus.value)
+      && (!filterTag.value || entry.tags.includes(filterTag.value))
+      && (!filterLanguage.value || entry.sourceLanguage === filterLanguage.value))
+    .sort(shelfOrder[librarySort.value]);
+  shelves.replaceChildren(...Object.entries(shelfNames).flatMap(([status, name]) => {
+    const entries = visible.filter((entry) => entry.status === status);
+    return entries.length === 0 ? [] : [element('section', {}, element('h2', { textContent: name }), element('ul', { className: 'shelf' }, ...entries.map(shelfCard)))];
+  }));
+  homeStatus.textContent = visible.length > 0 ? '' : librarySearch.value.trim() || shelfItems.length > 0 ? 'No novels match.' : 'Your shelf is empty.';
+}
+
+function fillFilter(select, values, label = (value) => value) {
+  const selected = select.value;
+  select.replaceChildren(element('option', { value: '', textContent: 'All' }), ...values.map((value) => element('option', { value, textContent: label(value) })));
+  select.value = values.includes(selected) ? selected : '';
+}
+
+function renderContinueReading() {
+  const entry = shelfItems.filter((item) => item.currentChapterNumber).sort((a, b) => b.progressUpdatedAt.localeCompare(a.progressUpdatedAt))[0];
+  continueReading.hidden = !entry;
+  continueReading.replaceChildren(...entry ? [
+    element('p', { className: 'eyebrow', textContent: 'Continue reading' }),
+    element('h2', { textContent: entry.title }),
+    element('p', { textContent: entry.currentChapterTitle }),
+    openButton(entry, 'Resume')
+  ] : []);
+}
+
+async function refreshShelf() {
+  const token = ++homeToken;
+  const query = librarySearch.value.trim();
+  const { items } = await request(`/api/v1/library${query ? `?${new URLSearchParams({ q: query })}` : ''}`);
+  if (token !== homeToken) return;
+  shelfItems = items;
+  if (!query) {
+    fillFilter(filterTag, [...new Set(items.flatMap((entry) => entry.tags))].sort());
+    fillFilter(filterLanguage, [...new Set(items.map((entry) => entry.sourceLanguage))].sort());
+    renderContinueReading();
+  }
+  renderShelves();
+}
+
+async function showHome() {
+  stopTracking();
+  endObserver.disconnect();
+  currentChapter = null;
+  hideWorkspace();
+  showView('home');
+  renderLibrary();
+  if (filterStatus.options.length === 1) fillFilter(filterStatus, Object.keys(shelfNames), (value) => shelfNames[value]);
+  try {
+    await progressQueue;
+    const [{ items }] = await Promise.all([request('/api/v1/bookmarks'), refreshShelf()]);
+    allBookmarkList.replaceChildren(...items.length ? items.map(bookmarkItem) : [element('li', { textContent: 'No bookmarks yet.' })]);
+  } catch (error) { homeStatus.textContent = error.message; }
+}
+
 function showReaderMessage(title, message) {
+  stopTracking();
+  endObserver.disconnect();
+  showView('reader');
+  novelBookmarks.hidden = true;
   currentChapter = null;
   chapterNumber.textContent = '';
   chapterTitle.textContent = title;
@@ -515,6 +741,9 @@ function showFeedbackForm() {
 }
 
 function renderChapter(chapter, { focus = false } = {}) {
+  stopTracking();
+  endObserver.disconnect();
+  showView('reader');
   currentChapter = chapter;
   readerStatus.textContent = '';
   resetFeedbackForm();
@@ -522,14 +751,20 @@ function renderChapter(chapter, { focus = false } = {}) {
   chapterNumber.textContent = `Chapter ${chapter.chapterNumber}`;
   const hasTranslation = Boolean(chapter.translatedText && chapter.translationRevisionId);
   chapterTitle.textContent = hasTranslation && chapter.translatedTitle ? chapter.translatedTitle : chapter.title;
-  const text = hasTranslation ? chapter.translatedText : chapter.originalText;
-  chapterText.replaceChildren(...text.split(/\n{2,}/).map((paragraph) => Object.assign(document.createElement('p'), { textContent: paragraph })));
+  chapterText.replaceChildren(...chapter.paragraphs.map((paragraph, index) => {
+    const bookmark = element('button', { type: 'button', className: 'bookmark-paragraph', ariaLabel: `Bookmark paragraph ${index + 1}`, title: 'Bookmark this paragraph' });
+    bookmark.dataset.paragraph = index;
+    return element('p', {}, paragraph, bookmark);
+  }));
   chapterText.lang = hasTranslation ? 'en' : 'zh';
   translationStatus.textContent = hasTranslation ? '' : 'English translation unavailable. Showing the original Chinese.';
   reportTranslation.hidden = !hasTranslation;
   setNavigationAvailability(chapter);
   showWorkspace(chapter);
   if (focus) { chapterTitle.focus({ preventScroll: true }); window.scrollTo(0, 0); }
+  restorePosition(chapter);
+  endObserver.observe(chapterEnd);
+  void refreshNovelBookmarks(chapter.novelId).catch((error) => { readerStatus.textContent = error.message; });
 }
 
 function renderLibrary() {
@@ -566,7 +801,8 @@ async function navigate(direction) {
   try {
     const novelId = currentChapter.novelId;
     const chapter = await request(`/api/v1/novels/${encodeURIComponent(novelId)}/chapters/${number}`);
-    await request(`/api/v1/novels/${encodeURIComponent(novelId)}/reading-progress`, { method: 'PATCH', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ chapterNumber: number }) });
+    stopTracking();
+    await saveProgress(novelId, { chapterNumber: number });
     setReaderState(novelId, number);
     renderChapter(chapter, { focus: true });
     await refreshLibrary();
@@ -589,6 +825,8 @@ library.addEventListener('click', (event) => { const button = event.target.close
 reader.addEventListener('click', (event) => {
   const button = event.target.closest('[data-direction]');
   if (button) navigate(button.dataset.direction);
+  const bookmark = event.target.closest('[data-paragraph]');
+  if (bookmark) void addBookmark(Number(bookmark.dataset.paragraph));
   if (event.target.closest('#report-translation')) showFeedbackForm();
   if (event.target.closest('[data-feedback-cancel]')) {
     resetFeedbackForm();
@@ -924,15 +1162,29 @@ sourceImportJobControl.addEventListener('click', async () => {
     if (workspaceStillSelected(novelId, token)) sourceImportJobControl.disabled = false;
   }
 });
-window.addEventListener('keydown', (event) => { if (event.target.matches('input, textarea, select, button, a, [contenteditable]')) return; if (event.key === 'ArrowLeft') navigate('previous'); if (event.key === 'ArrowRight') navigate('next'); });
-window.addEventListener('popstate', async () => { const state = readerState(); if (!state) return showReaderMessage('Choose a novel', 'Select a novel from your shelf to begin reading.'); try { await showChapter(state.novelId, state.chapter, { focus: true }); renderLibrary(); } catch (error) { showReaderMessage('Chapter unavailable', error.message); } });
+window.addEventListener('keydown', (event) => { if (event.target.matches('input, textarea, select, button:not(.bookmark-paragraph), a, [contenteditable]')) return; if (event.key === 'ArrowLeft') navigate('previous'); if (event.key === 'ArrowRight') navigate('next'); });
+home.addEventListener('click', (event) => { const button = event.target.closest('[data-novel-id]'); if (button) openNovel(button.dataset.novelId); });
+document.querySelector('#show-home').addEventListener('click', () => { window.history.pushState({}, '', '/'); void showHome(); });
+libraryFilters.addEventListener('submit', (event) => event.preventDefault());
+libraryFilters.addEventListener('change', renderShelves);
+librarySearch.addEventListener('input', () => {
+  window.clearTimeout(searchTimer);
+  searchTimer = window.setTimeout(() => refreshShelf().catch((error) => { homeStatus.textContent = error.message; }), 250);
+});
+window.addEventListener('scroll', () => {
+  window.clearTimeout(positionTimer);
+  const chapter = currentChapter;
+  if (chapter) positionTimer = window.setTimeout(() => savePosition(chapter), 500);
+}, { passive: true });
+window.addEventListener('popstate', async () => { stopTracking(); const state = readerState(); if (!state) return showHome(); try { await showChapter(state.novelId, state.chapter, { focus: true }); renderLibrary(); } catch (error) { showReaderMessage('Chapter unavailable', error.message); } });
 
 try {
   await refreshLibrary();
   const state = readerState();
   if (state) await showChapter(state.novelId, state.chapter);
+  else await showHome();
 } catch (error) {
   const state = readerState();
   if (state && error.message === 'chapter not found') showReaderMessage('No chapters yet', 'This novel has no readable chapter yet.');
-  else libraryStatus.textContent = error.message;
+  else { showView('reader'); libraryStatus.textContent = error.message; }
 }

@@ -284,6 +284,13 @@
         "url": "{{baseUrl}}/api/v1/novels/{{novelId}}/reading-progress"
       }
     },
+    {"name": "List library shelf", "request": {"method": "GET", "url": "{{baseUrl}}/api/v1/library"}, "event": [{"listen": "test", "script": {"type": "text/javascript", "exec": ["pm.test('list library shelf succeeds', () => pm.expect(pm.response.code).to.eql(200));"]}}]},
+    {"name": "Set shelf status", "request": {"method": "PATCH", "url": "{{baseUrl}}/api/v1/novels/{{novelId}}/library-entry", "header": [{"key": "Content-Type", "value": "application/json"}], "body": {"mode": "raw", "raw": "{\"status\": \"reading\"}"}}, "event": [{"listen": "test", "script": {"type": "text/javascript", "exec": ["pm.test('set shelf status succeeds', () => pm.expect(pm.response.code).to.eql(200));"]}}]},
+    {"name": "Add bookmark", "request": {"method": "POST", "url": "{{baseUrl}}/api/v1/novels/{{novelId}}/bookmarks", "header": [{"key": "Content-Type", "value": "application/json"}], "body": {"mode": "raw", "raw": "{\"chapterNumber\": 1, \"sourceParagraph\": 0}"}}, "event": [{"listen": "test", "script": {"type": "text/javascript", "exec": ["pm.test('add bookmark succeeds', () => pm.expect(pm.response.code).to.eql(201));", "pm.collectionVariables.set('bookmarkId', pm.response.json().id);"]}}]},
+    {"name": "List novel bookmarks", "request": {"method": "GET", "url": "{{baseUrl}}/api/v1/novels/{{novelId}}/bookmarks"}, "event": [{"listen": "test", "script": {"type": "text/javascript", "exec": ["pm.test('list novel bookmarks succeeds', () => pm.expect(pm.response.code).to.eql(200));"]}}]},
+    {"name": "List bookmarks", "request": {"method": "GET", "url": "{{baseUrl}}/api/v1/bookmarks"}, "event": [{"listen": "test", "script": {"type": "text/javascript", "exec": ["pm.test('list bookmarks succeeds', () => pm.expect(pm.response.code).to.eql(200));"]}}]},
+    {"name": "Edit bookmark note", "request": {"method": "PATCH", "url": "{{baseUrl}}/api/v1/novels/{{novelId}}/bookmarks/{{bookmarkId}}", "header": [{"key": "Content-Type", "value": "application/json"}], "body": {"mode": "raw", "raw": "{\"note\": \"Remember this\"}"}}, "event": [{"listen": "test", "script": {"type": "text/javascript", "exec": ["pm.test('edit bookmark note succeeds', () => pm.expect(pm.response.code).to.eql(200));"]}}]},
+    {"name": "Remove bookmark", "request": {"method": "DELETE", "url": "{{baseUrl}}/api/v1/novels/{{novelId}}/bookmarks/{{bookmarkId}}"}, "event": [{"listen": "test", "script": {"type": "text/javascript", "exec": ["pm.test('remove bookmark succeeds', () => pm.expect(pm.response.code).to.eql(204));"]}}]},
     {
       "name": "Create translation job",
       "request": {

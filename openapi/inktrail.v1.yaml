@@ -574,6 +574,131 @@ paths:
           $ref: '#/components/responses/NotFound'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
+  /api/v1/library:
+    get:
+      operationId: listShelf
+      summary: List library shelf entries, optionally searching the catalog
+      parameters:
+        - name: q
+          in: query
+          required: false
+          schema: { type: string }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShelfEntryList' }
+        '4XX':
+          description: Malformed HTTP requests can be rejected by Node before InkTrail routes them. No InkTrail JSON error body is guaranteed.
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/bookmarks:
+    get:
+      operationId: listBookmarks
+      summary: List bookmarks across the library
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BookmarkList' }
+        '4XX':
+          description: Malformed HTTP requests can be rejected by Node before InkTrail routes them. No InkTrail JSON error body is guaranteed.
+        '500':
+          $ref: '#/components/responses/InternalError'
+  /api/v1/novels/{novelId}/library-entry:
+    parameters:
+      - $ref: '#/components/parameters/NovelId'
+    patch:
+      operationId: setShelfStatus
+      summary: Move a novel to a shelf
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SetShelfStatusInput' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/ShelfStatus' }
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+  /api/v1/novels/{novelId}/bookmarks:
+    parameters:
+      - $ref: '#/components/parameters/NovelId'
+    get:
+      operationId: listNovelBookmarks
+      summary: List one novel bookmarks
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/BookmarkList' }
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      operationId: addBookmark
+      summary: Bookmark a paragraph
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/AddBookmarkInput' }
+      responses:
+        '201':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Bookmark' }
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+  /api/v1/novels/{novelId}/bookmarks/{bookmarkId}:
+    parameters:
+      - $ref: '#/components/parameters/NovelId'
+      - name: bookmarkId
+        in: path
+        required: true
+        schema: { type: string, format: uuid }
+    patch:
+      operationId: setBookmarkNote
+      summary: Edit a bookmark note
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/SetBookmarkNoteInput' }
+      responses:
+        '200':
+          description: Success
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Bookmark' }
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+    delete:
+      operationId: removeBookmark
+      summary: Remove a bookmark
+      responses:
+        '204':
+          description: Removed
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/v1/jobs:
     get:
       operationId: listJobs
@@ -1274,6 +1399,13 @@ components:
         chapterNumber:
           type: integer
           minimum: 1
+        sourceParagraph:
+          type: integer
+          minimum: 0
+          description: Index of the paragraph being read.
+        completed:
+          type: boolean
+          description: True when the end of the chapter was reached.
     Novel:
       type: object
       required: [id, title, sourceUrl, createdAt, updatedAt]
@@ -1347,6 +1479,10 @@ components:
             translatedTitle:
               type: string
               description: English chapter title of the translation, present only when one was stored.
+            paragraphs:
+              type: array
+              items: { type: string }
+              description: Paragraphs as served. Bookmarks and reading positions index into this list.
             provider:
               type: string
               nullable: true
@@ -1426,6 +1562,72 @@ components:
         createdAt:
           type: string
           format: date-time
+    ShelfEntry:
+      type: object
+      required: [id, title, sourceLanguage, status, tags, addedAt, lastOpenedAt, currentChapterNumber, currentChapterTitle, progressUpdatedAt, chapterCount, readChapterCount]
+      properties:
+        id: { type: string }
+        title: { type: string }
+        sourceLanguage: { type: string }
+        status: { type: string, enum: [reading, plan_to_read, on_hold, completed, dropped] }
+        tags: { type: array, items: { type: string } }
+        addedAt: { type: string, format: date-time }
+        lastOpenedAt: { type: string, format: date-time, nullable: true }
+        currentChapterNumber: { type: integer, minimum: 1, nullable: true }
+        currentChapterTitle: { type: string, nullable: true }
+        progressUpdatedAt: { type: string, format: date-time, nullable: true }
+        chapterCount: { type: integer, minimum: 0 }
+        readChapterCount: { type: integer, minimum: 0 }
+    ShelfEntryList:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/ShelfEntry' } }
+    Bookmark:
+      type: object
+      required: [id, novelId, novelTitle, chapterNumber, chapterTitle, sourceParagraph, snippet, note, createdAt, updatedAt]
+      properties:
+        id: { type: string }
+        novelId: { type: string }
+        novelTitle: { type: string }
+        chapterNumber: { type: integer, minimum: 1 }
+        chapterTitle: { type: string }
+        sourceParagraph: { type: integer, minimum: 0 }
+        snippet: { type: string }
+        note: { type: string }
+        createdAt: { type: string, format: date-time }
+        updatedAt: { type: string, format: date-time }
+    BookmarkList:
+      type: object
+      required: [items]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/Bookmark' } }
+    ShelfStatus:
+      type: object
+      required: [novelId, status]
+      properties:
+        novelId: { type: string }
+        status: { type: string, enum: [reading, plan_to_read, on_hold, completed, dropped] }
+    SetShelfStatusInput:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status: { type: string, enum: [reading, plan_to_read, on_hold, completed, dropped] }
+    AddBookmarkInput:
+      type: object
+      additionalProperties: false
+      required: [chapterNumber, sourceParagraph]
+      properties:
+        chapterNumber: { type: integer, minimum: 1 }
+        sourceParagraph: { type: integer, minimum: 0 }
+        note: { type: string, maxLength: 2000 }
+    SetBookmarkNoteInput:
+      type: object
+      additionalProperties: false
+      required: [note]
+      properties:
+        note: { type: string, maxLength: 2000 }
     ReadingProgress:
       type: object
       required: [novelId, chapterNumber, updatedAt]
@@ -1436,6 +1638,9 @@ components:
         chapterNumber:
           type: integer
           minimum: 1
+        sourceParagraph:
+          type: integer
+          minimum: 0
         updatedAt:
           type: string
           format: date-time
