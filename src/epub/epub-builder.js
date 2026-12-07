@@ -26,10 +26,18 @@ function chapterXhtml(chapter) {
   return `<?xml version="1.0" encoding="utf-8"?>\n<html xmlns="http://www.w3.org/1999/xhtml" xml:lang="en"><head><title>${escapeXml(chapter.title)}</title></head><body><h1>${escapeXml(chapter.title)}</h1>\n${paragraphs}\n</body></html>`;
 }
 
+// Names the novel and the chapter span, so volumes can be told apart on a reading device.
+function bookTitle({ novelTitle, chapters }) {
+  const number = (chapter) => /^chapter\s*(\d+)/i.exec(chapter.title)?.[1] ?? String(chapter.chapterNumber);
+  const first = number(chapters[0]);
+  const last = number(chapters.at(-1));
+  return `${novelTitle}, ${first === last ? `chapter ${first}` : `chapters ${first}-${last}`}`;
+}
+
 function packageDocument(snapshot) {
   const chapterItems = snapshot.chapters.map((chapter) => `<item id="chapter-${chapter.ordinal}" href="chapters/${String(chapter.ordinal).padStart(4, '0')}.xhtml" media-type="application/xhtml+xml" />`).join('\n');
   const spineItems = snapshot.chapters.map((chapter) => `<itemref idref="chapter-${chapter.ordinal}" />`).join('\n');
-  return `<?xml version="1.0" encoding="utf-8"?>\n<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="book-id" xml:lang="en"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="book-id">urn:uuid:${snapshot.export.id}</dc:identifier><dc:title>InkTrail Export</dc:title><dc:language>en</dc:language><meta property="dcterms:modified">${escapeXml(snapshot.export.snapshotAt.replace(/\.\d{3}Z$/, 'Z'))}</meta></metadata><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav" />\n${chapterItems}</manifest><spine>\n${spineItems}\n</spine></package>`;
+  return `<?xml version="1.0" encoding="utf-8"?>\n<package xmlns="http://www.idpf.org/2007/opf" version="3.0" unique-identifier="book-id" xml:lang="en"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:identifier id="book-id">urn:uuid:${snapshot.export.id}</dc:identifier><dc:title>${escapeXml(bookTitle(snapshot))}</dc:title><dc:language>en</dc:language><meta property="dcterms:modified">${escapeXml(snapshot.export.snapshotAt.replace(/\.\d{3}Z$/, 'Z'))}</meta></metadata><manifest><item id="nav" href="nav.xhtml" media-type="application/xhtml+xml" properties="nav" />\n${chapterItems}</manifest><spine>\n${spineItems}\n</spine></package>`;
 }
 
 function navigationDocument(snapshot) {

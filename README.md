@@ -127,7 +127,12 @@ for the runtime and release boundary.
 
 ## Back up and restore local data
 
-Stop InkTrail before backing up. `pnpm backup:data /path/to/data
+**Back up now** on the library home takes a consistent copy while InkTrail is
+running and saves it in `<data-dir>-backups/`. To restore one, stop InkTrail,
+run `pnpm restore:data`, and start with `INKTRAIL_DATA_DIR` set to the restored
+folder.
+
+Stop InkTrail before backing up from the command line. `pnpm backup:data /path/to/data
 /path/to/new-backup` makes a checksum-verified copy of the entire data
 directory, including SQLite and EPUB exports. The backup destination must not
 already exist.

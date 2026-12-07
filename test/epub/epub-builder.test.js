@@ -75,7 +75,7 @@ test('builds an ordered immutable EPUB 3 snapshot with recorded checksum', async
   assert.equal(result.export.sha256, createHash('sha256').update(bytes).digest('hex'));
   assert.deepEqual(entries.map((entry) => entry.name), ['mimetype', 'META-INF/container.xml', 'OEBPS/content.opf', 'OEBPS/nav.xhtml', 'OEBPS/chapters/0001.xhtml', 'OEBPS/chapters/0002.xhtml']);
   assert.equal(entries[0].compression, 0);
-  assert.match(entries[2].text, /<dc:title>InkTrail Export<\/dc:title>/);
+  assert.match(entries[2].text, /<dc:title>The &lt;Trail&gt;, chapters 1-2<\/dc:title>/);
   assert.match(entries[3].text, /One &amp; &lt;First&gt;/);
   assert.match(entries[4].text, /First chapter\./);
   assert.doesNotMatch(entries[4].text, /Newer text/);

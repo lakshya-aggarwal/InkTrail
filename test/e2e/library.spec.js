@@ -135,3 +135,9 @@ test('a chapter search result opens at the passage without moving the saved plac
   await page.getByRole('button', { name: 'Read from here' }).click();
   await expect.poll(async () => (await saved())?.chapterNumber).toBe(2);
 });
+
+test('the library can be backed up from the home page', async ({ page }) => {
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Back up now' }).click();
+  await expect(page.locator('#backup-status')).toContainText(/Saved \d+ MB to .+-backups/);
+});

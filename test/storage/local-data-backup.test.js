@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { promisify } from 'node:util';
 import test from 'node:test';
+import { DatabaseSync } from 'node:sqlite';
 import { LocalDataBackupError, backupLocalData, restoreLocalData } from '../../src/storage/local-data-backup.js';
 
 const execute = promisify(execFile);
@@ -97,4 +98,22 @@ test('backup and restore commands execute the verified local data workflow', asy
   assert.equal(JSON.parse(backup.stdout).fileCount, 2);
   assert.equal(JSON.parse(restored.stdout).fileCount, 2);
   assert.equal(await readFile(join(paths.restoreDirectory, 'exports', 'novel.epub'), 'utf8'), 'epub bytes');
+});
+
+test('a running library backs up as a consistent snapshot that restores', async (t) => {
+  const root = await mkdtemp(join(tmpdir(), 'inktrail-live-backup-'));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  const dataDirectory = join(root, 'data');
+  await mkdir(join(dataDirectory, 'exports'), { recursive: true });
+  await writeFile(join(dataDirectory, 'exports', 'book.epub'), 'book');
+  const database = new DatabaseSync(join(dataDirectory, 'inktrail.sqlite'));
+  t.after(() => database.close());
+  database.exec("pragma journal_mode = wal; create table note (body text); insert into note values ('kept')");
+
+  const backup = await backupLocalData({ dataDirectory, database, backupDirectory: join(root, 'data-backups', 'one') });
+  assert.equal(backup.fileCount, 2);
+  await restoreLocalData({ backupDirectory: backup.backupDirectory, dataDirectory: join(root, 'restored') });
+  const restored = new DatabaseSync(join(root, 'restored', 'inktrail.sqlite'));
+  t.after(() => restored.close());
+  assert.equal(restored.prepare('select body from note').get().body, 'kept');
 });

@@ -1,6 +1,6 @@
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
-import { dirname, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { createChapterRepository } from './chapters/chapter-repository.js';
 import { openDatabase } from './db/database.js';
 import { migrate } from './db/migrate.js';
@@ -10,6 +10,7 @@ import { createEpubBuilder, writeEpubArchive } from './epub/epub-builder.js';
 import { createExportRepository } from './epub/export-repository.js';
 import { createExportRoot } from './epub/export-root.js';
 import { createRouter } from './http/router.js';
+import { backupLocalData } from './storage/local-data-backup.js';
 import { createJobRepository } from './jobs/job-repository.js';
 import { createJobService } from './jobs/job-service.js';
 import { createTranslationJobRunner } from './jobs/translation-job-runner.js';
@@ -139,6 +140,13 @@ export async function createApp({ databasePath, exportRoot = join(dirname(databa
     sourceCatalogService,
     sourceResolutionService,
     chapterSearch,
+    // Backups sit beside the data folder, never inside it, so a backup cannot contain earlier backups.
+    createBackup: () => backupLocalData({
+      dataDirectory: dirname(databasePath),
+      databaseFile: basename(databasePath),
+      database,
+      backupDirectory: join(`${dirname(databasePath)}-backups`, clock().toISOString().replaceAll(':', '-'))
+    }),
     metadataService: createMetadataService({ repositories, adapterRegistry, provider: translationProvider, readProfile: (novelId) => readTranslationProfile(database, novelId), clock }),
     epubBuilder,
     epubImportService: createEpubImportService({ database, repositories, clock }),

@@ -71,8 +71,8 @@ but fails closed on conflicting content or chapter placement.
 Complete. `pnpm backup:data` creates a checksum-verified copy of the complete
 local data directory, including SQLite and EPUB exports. `pnpm restore:data`
 validates that copy and restores only to a new directory, preserving the
-original library as a rollback path. The remaining private-alpha work is to
-surface this workflow from a packaged desktop application.
+original library as a rollback path. The library home can also take a backup
+while the app is running. Restore stays a command-line step.
 
 ## Desktop Wrapper
 

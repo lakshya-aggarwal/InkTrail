@@ -111,6 +111,7 @@ export function createExportRepository(database, clock, { served = null } = {}) 
     order by epub_export_chapters.ordinal
   `);
 
+  const novelTitle = database.prepare('select title from novels where id = ?');
   const exportContext = database.prepare('select chapters.novel_id, chapters.original_text from chapters where chapters.id = ?');
 
   // Applies the novel's serve-time corrections and English titles when a service is supplied; stored rows are untouched.
@@ -195,6 +196,7 @@ export function createExportRepository(database, clock, { served = null } = {}) 
         }));
         return {
           export: toExport(exportInNovel.get(exportId, id)),
+          novelTitle: novelTitle.get(id).title,
           chapters: snapshots.all(exportId).map(servedChapter)
         };
       });
@@ -228,7 +230,7 @@ export function createExportRepository(database, clock, { served = null } = {}) 
       const { novelId, exportId } = requireObject(input);
       const row = exportInNovel.get(requireId(exportId, 'exportId'), requireNovel(novelId));
       if (!row) throw new NotFoundError('EPUB export not found');
-      return { export: toExport(row), chapters: snapshots.all(row.id).map(servedChapter) };
+      return { export: toExport(row), novelTitle: novelTitle.get(row.novel_id).title, chapters: snapshots.all(row.id).map(servedChapter) };
     },
 
     listExports(novelId) {

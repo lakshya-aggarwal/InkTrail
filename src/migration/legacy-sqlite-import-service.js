@@ -306,6 +306,9 @@ export function importLegacyLibrary({ database, repositories, clock, legacyDatab
             insert into reading_progress (novel_id, chapter_number, updated_at, chapter_id) values (?, ?, ?, ?)
             on conflict(novel_id) do update set chapter_number = excluded.chapter_number, updated_at = excluded.updated_at, chapter_id = excluded.chapter_id
           `).run(activeNovelId, target.chapter_number, readAt, target.id);
+          // The legacy reader keeps only a position: everything before it counts as read, as migration 023 assumed.
+          database.prepare('insert or ignore into chapter_read_state (novel_id, chapter_id, read_at) select novel_id, id, ? from chapters where novel_id = ? and chapter_number < ?')
+            .run(readAt, activeNovelId, target.chapter_number);
           report.progress = { chapterNumber: target.chapter_number };
         }
       }

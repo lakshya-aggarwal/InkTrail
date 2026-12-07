@@ -264,7 +264,7 @@ async function writeDownload(response, download, exportId) {
   });
 }
 
-export function createRouter({ libraryService, translationService, feedbackVerificationService, jobService, sourceCatalogService, sourceResolutionService, metadataService, epubBuilder, epubImportService, chapterSearch, repositories }) {
+export function createRouter({ libraryService, translationService, feedbackVerificationService, jobService, sourceCatalogService, sourceResolutionService, metadataService, epubBuilder, epubImportService, chapterSearch, repositories, createBackup }) {
   return async function router(request, response) {
     const { method } = request;
     const { pathname, searchParams } = new URL(request.url ?? '/', 'http://localhost');
@@ -296,6 +296,15 @@ export function createRouter({ libraryService, translationService, feedbackVerif
         }
         const result = epubImportService.import(buffer, { novelId, title: searchParams.get('title'), fileName: searchParams.get('fileName') ?? undefined });
         writeJson(response, result.alreadyImported ? 200 : 201, result);
+      });
+      return;
+    }
+
+    if (method === 'POST' && pathname === '/api/v1/backups') {
+      // The JSON body is required so that another website cannot trigger this with a plain form post.
+      await handle(response, undefined, async () => {
+        await readObject(request);
+        writeJson(response, 201, await createBackup());
       });
       return;
     }

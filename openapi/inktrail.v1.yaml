@@ -647,6 +647,29 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
+  /api/v1/backups:
+    post:
+      operationId: createBackup
+      summary: Back up the whole library while the app is running
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object}
+      responses:
+        '201':
+          description: A new checksum-verified backup folder beside the data folder
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [backupDirectory, fileCount, totalBytes]
+                properties:
+                  backupDirectory: {type: string}
+                  fileCount: {type: integer}
+                  totalBytes: {type: integer}
+        '400':
+          $ref: '#/components/responses/ValidationError'
   /api/v1/search:
     get:
       operationId: searchChapters
@@ -2414,10 +2437,11 @@ components:
           minimum: 1
     EpubExportDetail:
       type: object
-      required: [export, chapters]
+      required: [export, novelTitle, chapters]
       properties:
         export:
           $ref: '#/components/schemas/EpubExport'
+        novelTitle: {type: string}
         chapters:
           type: array
           items:

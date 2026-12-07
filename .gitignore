@@ -150,6 +150,7 @@ vite.config.ts.timestamp-*
 
 # InkTrail local state and generated exports
 data/
+data-backups/
 .test-data/
 *.sqlite
 *.sqlite-shm

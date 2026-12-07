@@ -81,6 +81,7 @@ test('imports chapters, makes the served version the newest revision, and copies
   assert.equal(env.database.prepare('select count(*) as n from memory_entries').get().n, 1);
   assert.equal(env.database.prepare('select count(*) as n from learned_names').get().n, 1);
   assert.equal(env.database.prepare('select chapter_number from reading_progress').get().chapter_number, 2);
+  assert.equal(env.database.prepare('select count(*) as count from chapter_read_state').get().count, 1);
 });
 
 test('running the import again adds nothing', () => {

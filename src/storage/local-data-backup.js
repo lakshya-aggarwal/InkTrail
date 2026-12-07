@@ -150,7 +150,8 @@ function validateManifest(value) {
   return records;
 }
 
-export async function backupLocalData({ dataDirectory, backupDirectory, createdAt = () => new Date().toISOString() }) {
+// Pass the open database to back up a running library: a raw copy of a database being written can be corrupt.
+export async function backupLocalData({ dataDirectory, backupDirectory, database = null, databaseFile = 'inktrail.sqlite', createdAt = () => new Date().toISOString() }) {
   const source = text(dataDirectory, 'dataDirectory');
   const target = text(backupDirectory, 'backupDirectory');
   await requireDirectory(source, 'dataDirectory');
@@ -161,7 +162,13 @@ export async function backupLocalData({ dataDirectory, backupDirectory, createdA
     await mkdir(staging);
     const files = await listRegularFiles(source);
     if (files.includes(MANIFEST_FILE)) throw new LocalDataBackupError(`dataDirectory cannot contain the reserved ${MANIFEST_FILE} file.`);
-    const records = await copyVerifiedFiles({ sourceDirectory: source, targetDirectory: staging, files });
+    const live = database ? [databaseFile, `${databaseFile}-journal`, `${databaseFile}-wal`, `${databaseFile}-shm`] : [];
+    const records = await copyVerifiedFiles({ sourceDirectory: source, targetDirectory: staging, files: files.filter((path) => !live.includes(path)) });
+    if (database) {
+      const snapshot = join(staging, databaseFile);
+      database.prepare('vacuum into ?').run(snapshot);
+      records.push({ path: databaseFile, bytes: (await lstat(snapshot)).size, sha256: await sha256(snapshot) });
+    }
     await publishDirectory({
       stagingDirectory: staging,
       targetDirectory: target,

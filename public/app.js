@@ -841,6 +841,21 @@ async function refreshShelf() {
   renderShelves();
 }
 
+const backupButton = document.querySelector('#backup-create');
+const backupStatus = document.querySelector('#backup-status');
+backupButton.addEventListener('click', async () => {
+  backupButton.disabled = true;
+  backupStatus.textContent = 'Backing up...';
+  try {
+    const backup = await request('/api/v1/backups', { method: 'POST', headers: { 'content-type': 'application/json' }, body: '{}' });
+    backupStatus.textContent = `Saved ${Math.round(backup.totalBytes / 1_000_000)} MB to ${backup.backupDirectory}`;
+  } catch (error) {
+    backupStatus.textContent = error.message;
+  } finally {
+    backupButton.disabled = false;
+  }
+});
+
 async function showHome() {
   restoreFind();
   stopTracking();
@@ -987,6 +1002,8 @@ function renderChapter(chapter, { focus = false } = {}) {
   peekNotice.hidden = !peeking();
   const hasTranslation = Boolean(chapter.translatedText && chapter.translationRevisionId);
   chapterTitle.textContent = hasTranslation && chapter.translatedTitle ? chapter.translatedTitle : chapter.title;
+  const titled = /^chapter\s*(\d+)/i.exec(chapterTitle.textContent)?.[1];
+  if (titled && Number(titled) !== chapter.chapterNumber) chapterNumber.textContent = `Source position ${chapter.chapterNumber}`;
   chapterText.replaceChildren(...chapter.paragraphs.map((paragraph, index) => {
     const bookmark = element('button', { type: 'button', className: 'bookmark-paragraph', ariaLabel: `Bookmark paragraph ${index + 1}`, title: 'Bookmark this paragraph' });
     bookmark.dataset.paragraph = index;
@@ -1001,7 +1018,7 @@ function renderChapter(chapter, { focus = false } = {}) {
   if (focus) {
     chapterTitle.focus({ preventScroll: true });
     // On narrow screens the shelf stacks above the reader, so the page top is not the chapter.
-    if (reader.offsetTop >= library.offsetTop + library.offsetHeight) reader.scrollIntoView();
+    if (reader.offsetTop >= library.offsetTop + library.offsetHeight) (chapterNumber.hidden ? chapterTitle : chapterNumber).scrollIntoView();
     else window.scrollTo(0, 0);
   }
   restorePosition(chapter);
