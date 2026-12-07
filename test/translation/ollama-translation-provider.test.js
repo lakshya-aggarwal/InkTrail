@@ -173,3 +173,15 @@ test('a blank run at the end of the answer is translated again on its own, and a
   const broken = createOllamaTranslationProvider({ fetch: async () => response(['One.', '', 'Three.']) });
   await assert.rejects(() => broken.translate(three), /response is invalid/);
 });
+
+test('an answer with URL-escape filler or numbered list lines is retried, and plain prose is not mistaken for it', async () => {
+  for (const bad of [['One.', '%20'], ['1. One.', '2. Two.']]) {
+    let calls = 0;
+    const provider = createOllamaTranslationProvider({ fetch: async () => response(calls++ === 0 ? bad : ['One.', 'Two.']) });
+    assert.deepEqual((await provider.translate(input)).paragraphs, ['One.', 'Two.']);
+    assert.equal(calls, 2);
+  }
+
+  const single = createOllamaTranslationProvider({ fetch: async () => response(['1. One.', 'Two.']) });
+  assert.deepEqual((await single.translate(input)).paragraphs, ['1. One.', 'Two.']);
+});

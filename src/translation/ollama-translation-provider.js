@@ -263,6 +263,17 @@ function parseTranslationResponse(body) {
 }
 
 
+// Degenerate output seen once in 20 chapters: URL-escape filler ("%20"), list numbering ("1. ") and stray JSON braces in place of prose.
+// A paragraph is corrupt when it has one of these and its Chinese source did not; one numbered line can be a real list, two cannot.
+const BROKEN_START = /^\s*[)\]}{]/;
+const URL_ESCAPE = /%[0-9A-Fa-f]{2}/;
+const LIST_NUMBER = /^\s*\d+\.\s/;
+export function corruptParagraphs(paragraphs, sourceSegments) {
+  const extra = (pattern, index) => pattern.test(paragraphs[index]) && !pattern.test(sourceSegments[index] ?? '');
+  const indexes = paragraphs.map((_, index) => index);
+  return indexes.some((index) => extra(URL_ESCAPE, index) || extra(BROKEN_START, index)) || indexes.filter((index) => extra(LIST_NUMBER, index)).length >= 2;
+}
+
 const itemsSchema = (required, properties) => ({
   type: 'object', additionalProperties: false, required: ['items'],
   properties: { items: { type: 'array', items: { type: 'object', additionalProperties: false, required, properties } } }
@@ -412,7 +423,9 @@ export function createOllamaTranslationProvider({ fetch = globalThis.fetch, endp
             fail('Ollama translation request was unsuccessful');
           }
           try {
-            return { ...parseTranslationResponse(await readResponseBody(response, controller.signal)), model };
+            const parsed = parseTranslationResponse(await readResponseBody(response, controller.signal));
+            if (corruptParagraphs(parsed.paragraphs, splitSource(input.originalChinese))) fail('Ollama translation response is invalid');
+            return { ...parsed, model };
           } catch (error) {
             if (error instanceof TranslationProviderError) {
               throw error;

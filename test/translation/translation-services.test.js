@@ -477,3 +477,70 @@ test('a chunk whose English drifted out of line is retranslated in halves', asyn
   assert.deepEqual(result.revision.translatedText.split('\n\n').map((text) => text.length), english(segments.join('\n\n')).map((text) => text.length));
   assert.deepEqual(result.findings, []);
 });
+
+test('a half that is still out of line is split again, down to quarters', async (t) => {
+  const { database, repositories } = fixture();
+  t.after(() => database.close());
+  const novel = repositories.novels.createNovel({ title: 'Shifted twice' });
+  const segments = Array.from({ length: 32 }, (_, index) => `${'字'.repeat(10 + ((index * 7) % 17) * 4)}${index}`);
+  seededChapter(repositories, novel, 1, segments.join('\n\n'));
+  const english = (chinese) => chinese.split('\n\n').map((text) => text.replace(/字/g, 'ab '));
+  let calls = 0;
+  const translate = createTranslationService({ database, repositories, provider: {
+    provider: 'fake',
+    model: 'fake-model',
+    async translate(input) {
+      calls += 1;
+      const lines = english(input.originalChinese);
+      return { paragraphs: calls <= 2 ? [...lines.slice(1), lines[0]] : lines };
+    }
+  } });
+
+  const result = await translate.translateChapter({ novelId: novel.id, chapterNumber: 1 });
+
+  assert.equal(calls, 5);
+  assert.deepEqual(result.findings, []);
+});
+
+test('Chinese left after the first repair pass is repaired by a second pass', async (t) => {
+  const { database, repositories } = fixture();
+  t.after(() => database.close());
+  const novel = repositories.novels.createNovel({ title: 'Repair twice' });
+  seededChapter(repositories, novel, 1, '他们到达玄天宗。\n\n第二段。');
+  let asked = 0;
+  const translate = createTranslationService({ database, repositories, provider: {
+    provider: 'fake',
+    model: 'fake-model',
+    async translate() { return { paragraphs: ['They reached 玄天宗 at dawn after a long march.', 'Second paragraph.'] }; },
+    async translateFragmentTerms() { asked += 1; return asked === 1 ? new Map() : new Map([['玄天宗', 'Xuantian Sect']]); },
+    async rewriteParagraphs() { return new Map(); }
+  } });
+
+  const result = await translate.translateChapter({ novelId: novel.id, chapterNumber: 1 });
+
+  assert.equal(result.revision.translatedText, 'They reached Xuantian Sect at dawn after a long march.\n\nSecond paragraph.');
+});
+
+test('a chunk the provider rejects as invalid is translated in halves instead of failing the chapter', async (t) => {
+  const { database, repositories } = fixture();
+  t.after(() => database.close());
+  const novel = repositories.novels.createNovel({ title: 'Rejected' });
+  const segments = Array.from({ length: 20 }, (_, index) => `${'字'.repeat(10 + ((index * 7) % 17) * 4)}${index}`);
+  seededChapter(repositories, novel, 1, segments.join('\n\n'));
+  const english = (chinese) => chinese.split('\n\n').map((text) => text.replace(/字/g, 'ab '));
+  let calls = 0;
+  const translate = createTranslationService({ database, repositories, provider: {
+    provider: 'fake',
+    model: 'fake-model',
+    async translate(input) {
+      calls += 1;
+      if (calls === 1) throw new TranslationProviderError('Ollama translation response is invalid');
+      return { paragraphs: english(input.originalChinese) };
+    }
+  } });
+
+  const result = await translate.translateChapter({ novelId: novel.id, chapterNumber: 1 });
+
+  assert.equal(calls, 3);
+  assert.equal(result.revision.translatedText.split('\n\n').length, 20);
+});

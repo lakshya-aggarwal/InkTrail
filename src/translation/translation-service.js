@@ -3,7 +3,7 @@ import { CARRYOVER_SEGMENTS, DEFAULT_CHUNK_SEGMENTS, chunkSegments, memoryPresen
 import { promptVersionFor } from './prompt-version.js';
 import { repairPronouns } from './pronouns.js';
 import { repairNumbers } from './numbers.js';
-import { repairChineseFragments } from './repair-chinese.js';
+import { hasChinese, repairChineseFragments } from './repair-chinese.js';
 import { alignmentProblem } from './alignment-check.js';
 import { checkTranslationQuality } from './quality-checker.js';
 
@@ -20,6 +20,7 @@ function withinTransaction(database, action) {
 }
 
 const MIN_HALF_SEGMENTS = 8;
+const MAX_SPLIT_DEPTH = 2;
 
 export function createTranslationService({ database, repositories, provider, qualityChecker = checkTranslationQuality }) {
   return {
@@ -43,7 +44,19 @@ export function createTranslationService({ database, repositories, provider, qua
       const chunks = chunkSegments(splitSegments(chapter.originalText), chunkSize);
       const paragraphs = [];
       let model = model_;
-      const translateChunk = (chunk, storyContext) => {
+      // A chunk the model answers badly twice (the provider rejects it as invalid) is translated as two halves instead of failing the chapter.
+      const translateChunk = async (chunk, storyContext) => {
+        try {
+          return await translateWhole(chunk, storyContext);
+        } catch (error) {
+          if (!(error instanceof TranslationProviderError) || !/response is invalid/.test(error.message) || chunk.length < 2 * MIN_HALF_SEGMENTS) throw error;
+          const middle = Math.ceil(chunk.length / 2);
+          const first = await translateChunk(chunk.slice(0, middle), storyContext);
+          const second = await translateChunk(chunk.slice(middle), first.paragraphs.slice(-CARRYOVER_SEGMENTS));
+          return { ...second, paragraphs: [...first.paragraphs, ...second.paragraphs] };
+        }
+      };
+      const translateWhole = (chunk, storyContext) => {
         const text = chunk.join('\n\n');
         return provider.translate({
           originalChinese: chunks.length === 1 && chunk === chunks[0] ? chapter.originalText : text,
@@ -54,16 +67,22 @@ export function createTranslationService({ database, repositories, provider, qua
           ...(model_ === undefined ? {} : { model: model_ })
         });
       };
+      // Retranslates a misaligned chunk in halves, and a half that is still misaligned in quarters, down to MIN_HALF_SEGMENTS.
+      // The split is kept only when the joined result lines up; otherwise the original answer stands for the quality checker to flag.
+      const splitWhileMisaligned = async (chunk, part, context, depth) => {
+        if (depth === 0 || chunk.length < 2 * MIN_HALF_SEGMENTS || !alignmentProblem(chunk, part.paragraphs)) return part;
+        const middle = Math.ceil(chunk.length / 2);
+        let first = await translateChunk(chunk.slice(0, middle), context);
+        first = await splitWhileMisaligned(chunk.slice(0, middle), first, context, depth - 1);
+        let second = await translateChunk(chunk.slice(middle), first.paragraphs.slice(-CARRYOVER_SEGMENTS));
+        second = await splitWhileMisaligned(chunk.slice(middle), second, first.paragraphs.slice(-CARRYOVER_SEGMENTS), depth - 1);
+        const joined = [...first.paragraphs, ...second.paragraphs];
+        return alignmentProblem(chunk, joined) ? part : { ...second, paragraphs: joined };
+      };
       for (const chunk of chunks) {
         let part = await translateChunk(chunk, paragraphs.slice(-CARRYOVER_SEGMENTS));
         // The pinned paragraph count hides a shift by merging elsewhere, so a misaligned chunk is retranslated in halves.
-        if (chunk.length >= 2 * MIN_HALF_SEGMENTS && alignmentProblem(chunk, part.paragraphs)) {
-          const middle = Math.ceil(chunk.length / 2);
-          const first = await translateChunk(chunk.slice(0, middle), paragraphs.slice(-CARRYOVER_SEGMENTS));
-          const second = await translateChunk(chunk.slice(middle), first.paragraphs.slice(-CARRYOVER_SEGMENTS));
-          const halves = [...first.paragraphs, ...second.paragraphs];
-          if (!alignmentProblem(chunk, halves)) part = { ...second, paragraphs: halves };
-        }
+        part = await splitWhileMisaligned(chunk, part, paragraphs.slice(-CARRYOVER_SEGMENTS), MAX_SPLIT_DEPTH);
         paragraphs.push(...part.paragraphs);
         model = part.model ?? model;
       }
@@ -71,13 +90,16 @@ export function createTranslationService({ database, repositories, provider, qua
       if (profile.repairChinese !== false && typeof provider.translateFragmentTerms === 'function' && typeof provider.rewriteParagraphs === 'function') {
         const repairModel = model_ ?? model;
         const terms = (examples) => provider.translateFragmentTerms(examples, { model: repairModel, verifiedMemory });
-        const repaired = await repairChineseFragments({
-          sourceSegments: splitSegments(chapter.originalText),
-          paragraphs: translation.paragraphs,
-          translateTerms: terms,
-          rewriteParagraphs: (items) => provider.rewriteParagraphs(items, { model: repairModel })
-        });
-        translation.paragraphs = repaired.paragraphs;
+        // A second pass picks up what the first left behind (the model's answer varies between calls).
+        for (let pass = 0; pass < 2 && hasChinese(translation.paragraphs); pass += 1) {
+          const repaired = await repairChineseFragments({
+            sourceSegments: splitSegments(chapter.originalText),
+            paragraphs: translation.paragraphs,
+            translateTerms: terms,
+            rewriteParagraphs: (items) => provider.rewriteParagraphs(items, { model: repairModel })
+          });
+          translation.paragraphs = repaired.paragraphs;
+        }
       }
       if (profile.repairNumbers !== false && typeof provider.fixNumbers === 'function') {
         const fixed = await repairNumbers({
