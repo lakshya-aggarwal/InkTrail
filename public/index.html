@@ -222,6 +222,19 @@
               <button id="reading-reset" type="button">Reset</button>
             </form>
           </details>
+          <details id="novel-context">
+            <summary>Novel context</summary>
+            <label class="context-toggle"><input id="context-enabled" type="checkbox"> Build context for each chapter I open</label>
+            <p class="context-help">The model lists who is in the chapter and where it takes place, carried on from earlier chapters. It takes a minute or two per chapter.</p>
+            <p id="context-status" role="status"></p>
+            <div hidden id="context-details">
+              <h2>Characters</h2>
+              <ul id="context-characters"></ul>
+              <h2>Current location</h2>
+              <p id="context-location"></p>
+            </div>
+            <button hidden id="context-retry" type="button">Try again</button>
+          </details>
           <button id="open-settings" type="button">Novel settings</button>
         </div>
         <nav aria-label="Chapter navigation" class="chapter-navigation"><button type="button" data-direction="previous" aria-label="Previous chapter">Previous</button><input aria-label="Go to chapter: type its number or part of its title" autocomplete="off" class="chapter-jump" enterkeyhint="go" list="chapter-jump-list" placeholder="Go to chapter…" spellcheck="false" type="text"><button type="button" data-direction="next" aria-label="Next chapter">Next</button></nav>

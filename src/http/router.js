@@ -260,7 +260,7 @@ async function writeDownload(response, download, exportId) {
   });
 }
 
-export function createRouter({ libraryService, translationService, feedbackVerificationService, jobService, linkService, readingTranslator, nameLearningService, sourceCatalogService, sourceResolutionService, metadataService, epubBuilder, epubImportService, chapterSearch, repositories, createBackup }) {
+export function createRouter({ libraryService, translationService, feedbackVerificationService, novelContextService, jobService, linkService, readingTranslator, nameLearningService, sourceCatalogService, sourceResolutionService, metadataService, epubBuilder, epubImportService, chapterSearch, repositories, createBackup }) {
   return async function router(request, response) {
     const { method } = request;
     const { pathname, searchParams } = new URL(request.url ?? '/', 'http://localhost');
@@ -722,6 +722,20 @@ export function createRouter({ libraryService, translationService, feedbackVerif
       if (chapterNumber === undefined) return;
       await handle(response, (error) => chapterResourceId(error, novelId, chapterNumber), async () => {
         writeJson(response, 200, await feedbackVerificationService.checkFeedback({ ...await readObject(request), novelId, chapterNumber }));
+      });
+      return;
+    }
+
+    const contextMatch = /^\/api\/v1\/novels\/([^/]+)\/chapters\/([^/]+)\/context$/.exec(pathname);
+    if ((method === 'GET' || method === 'POST') && contextMatch) {
+      const novelId = decodePathParameter(response, contextMatch[1]);
+      if (novelId === undefined) return;
+      const chapterNumber = decodePathParameter(response, contextMatch[2]);
+      if (chapterNumber === undefined) return;
+      await handle(response, (error) => chapterResourceId(error, novelId, chapterNumber), async () => {
+        writeJson(response, 200, method === 'GET'
+          ? novelContextService.getContext({ novelId, chapterNumber })
+          : novelContextService.startContext({ novelId, chapterNumber }));
       });
       return;
     }

@@ -120,6 +120,21 @@
       ] } }]
     },
     {
+      "name": "Build chapter context",
+      "request": { "method": "POST", "url": "{{baseUrl}}/api/v1/novels/{{linkedNovelId}}/chapters/2/context" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('starts or returns the context, or says the chapter has no English yet', () => pm.expect([200, 409]).to.include(pm.response.code));",
+        "pm.test('says where the context stands', () => { if (pm.response.code === 200) pm.expect(['waiting', 'building', 'ready', 'failed']).to.include(pm.response.json().status); });"
+      ] } }]
+    },
+    {
+      "name": "Read chapter context",
+      "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/novels/{{linkedNovelId}}/chapters/2/context" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('reads the context state', () => pm.expect(['none', 'waiting', 'building', 'ready', 'failed']).to.include(pm.response.json().status));"
+      ] } }]
+    },
+    {
       "name": "List learned names",
       "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/novels/{{linkedNovelId}}/learned-names" },
       "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [

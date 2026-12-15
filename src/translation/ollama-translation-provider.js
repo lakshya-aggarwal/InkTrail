@@ -412,6 +412,53 @@ export function buildFeedbackPrompt(chapter, feedback, picked = []) {
   ].join('\n');
 }
 
+const CONTEXT_CHARACTER = {
+  type: 'object', additionalProperties: false, required: ['name', 'cultivationLevel', 'sectAffiliation', 'relationshipToProtagonist'],
+  properties: { name: { type: 'string' }, cultivationLevel: { type: 'string' }, sectAffiliation: { type: 'string' }, relationshipToProtagonist: { type: 'string' } }
+};
+const NOVEL_CONTEXT_SCHEMA = {
+  type: 'object', additionalProperties: false, required: ['characters', 'location'],
+  properties: { characters: { type: 'array', items: CONTEXT_CHARACTER }, location: { type: 'string' } }
+};
+
+// The legacy reader's novel-context prompt, without its wiki reference (one hardcoded Fandom page, for one book).
+export function buildNovelContextPrompt(chapter, previous) {
+  return [
+    'Update a compact, spoiler-free quick-reference for this translated webnovel.',
+    'Use only the prior context and the current chapter evidence below for story facts.',
+    'The prior context ends before this chapter. Never predict or reveal later events.',
+    'List every named or clearly identified character who appears or is mentioned in the current chapter.',
+    'For each character, provide only current cultivation level, sect affiliation, and relationship to the protagonist.',
+    'Write every output field entirely in fluent English. Never output Chinese, Japanese, or Korean characters.',
+    'Use established English names when present in the translated text; otherwise romanize names in pinyin. Translate sect names, cultivation ranks, relationships, and locations into English.',
+    'Keep each field to a short phrase. Return an empty string when a fact is not established; never guess.',
+    'Carry forward a prior cultivation level or sect only if the current chapter does not contradict it.',
+    'Set the current location from this chapter. Retain the prior location only if the scene clearly continues there.',
+    'Do not write a chapter brief, character biography, plot summary, or extra chapter facts.',
+    '',
+    `Chapter title: ${chapter.title ?? ''}`,
+    '',
+    'Prior character facts and location:',
+    JSON.stringify(previous),
+    '',
+    'Current chapter evidence (Chinese source and translated text):',
+    JSON.stringify(chapter.paragraphs)
+  ].join('\n');
+}
+
+export function buildContextFieldsPrompt(fields) {
+  return [
+    'Translate the provided novel-context field values into fluent English.',
+    'Return exactly one translation for every supplied id and do not change the ids.',
+    'Translate cultivation ranks, sect names, relationships, and locations by meaning.',
+    'For character names, use the established English name if known; otherwise use standard Hanyu Pinyin romanization.',
+    'Do not add explanations, facts, or later plot details. Preserve the meaning and concise length.',
+    'The translation field must contain English text only, with no Chinese, Japanese, or Korean characters.',
+    '',
+    JSON.stringify({ fields })
+  ].join('\n');
+}
+
 export function buildNameLearningPrompt(pairs, known = []) {
   return [
     'Below are pairs of a Chinese paragraph from a xianxia webnovel and its English translation.',
@@ -522,6 +569,25 @@ export function createOllamaTranslationProvider({ fetch = globalThis.fetch, endp
           .filter((item) => item?.source && item.translation)
           .map((item) => ({ ...item, gender: item.gender === 'male' || item.gender === 'female' ? item.gender : '' }))
       };
+    },
+    // Legacy novel context: who is in this chapter and where it takes place, carried forward from the chapter before.
+    async buildNovelContext(chapter, previous, { model: requested } = {}) {
+      return generateStructured({
+        prompt: buildNovelContextPrompt(chapter, previous),
+        model: requested,
+        schema: NOVEL_CONTEXT_SCHEMA,
+        label: 'Ollama novel context',
+        valid: (value) => Array.isArray(value?.characters) && typeof value.location === 'string'
+      });
+    },
+    async translateNovelContextFields(fields, { model: requested } = {}) {
+      const answer = await generateStructured({
+        prompt: buildContextFieldsPrompt(fields),
+        model: requested,
+        schema: itemsSchema(['id', 'translation'], { id: { type: 'string' }, translation: { type: 'string' } }),
+        label: 'Ollama novel context translation'
+      });
+      return answer.items.filter((item) => typeof item?.id === 'string' && typeof item.translation === 'string');
     },
     async learnNames(pairs, { model: requested, known = [] } = {}) {
       const answer = await generateStructured({

@@ -193,3 +193,30 @@ test('the chapter names its model and links its Chinese source, and the shelf sa
   await page.getByRole('button', { name: 'Library home' }).click();
   await expect(page.getByRole('region', { name: 'Continue reading' })).toContainText(/Opened \w{3} \d{1,2}, \d{4}/);
 });
+
+test('novel context lists who is in the chapter and carries on from the nearest earlier chapter', async ({ page }, testInfo) => {
+  const novelId = await seedSourced(page.request, 'Context', bookChapters(testInfo, 9, [1, 2, 3]));
+  await page.goto(`/?novel=${novelId}&chapter=1`);
+  await expect(page.locator('#chapter-text')).toContainText('Fixture translation 1.');
+  await page.getByText('Novel context', { exact: true }).click();
+  await expect(page.locator('#context-status')).toHaveText('');
+  await page.getByLabel('Build context for each chapter I open').check();
+
+  await expect(page.locator('#context-status')).toHaveText('Started fresh at this chapter.');
+  // The sect came back in Chinese and was put into English before it was shown.
+  await expect(page.locator('#context-characters')).toHaveText('Fixture Hero - Cultivation: Saint; sect: Azure Cloud Sect; relation: Protagonist');
+  await expect(page.locator('#context-location')).toHaveText('Fixture Valley');
+  await page.screenshot({ path: testInfo.outputPath('novel-context.png') });
+
+  await expect.poll(() => translated(page.request, novelId, 3)).toBe(true);
+  await page.goto(`/?novel=${novelId}&chapter=3`);
+  await expect(page.getByLabel('Build context for each chapter I open')).toBeChecked();
+  await expect(page.locator('#context-status')).toHaveText('Carried on from chapter 1, the nearest earlier chapter with context, so some facts may be out of date.');
+  await expect(page.locator('#context-location')).toHaveText('Fixture Valley, further in');
+
+  await page.getByText('Novel context', { exact: true }).click();
+  await expect(page.locator('#context-details')).toBeVisible();
+  await page.getByLabel('Build context for each chapter I open').uncheck();
+  await expect(page.locator('#context-details')).toBeHidden();
+  await expect(page.locator('#context-status')).toHaveText('');
+});

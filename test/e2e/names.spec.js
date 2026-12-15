@@ -18,12 +18,14 @@ async function translatedNovel(request, title, sourceUrls) {
   return novel.id;
 }
 
-const waitingNames = async (request, novelId) => (await (await request.get(`/api/v1/novels/${novelId}/learned-names`)).json()).items.map((item) => item.sourceTerm).sort();
+const learnedNames = async (request, novelId) => (await (await request.get(`/api/v1/novels/${novelId}/learned-names`)).json()).items;
+const waitingNames = async (request, novelId) => (await learnedNames(request, novelId)).map((item) => item.sourceTerm).sort();
 
 test('names found in new chapters can be approved, edited or rejected in novel settings', async ({ page }, testInfo) => {
   const novelId = await translatedNovel(page.request, 'Names to learn', nameChapters(testInfo, 1, 3));
-  // Learning runs in the background once nothing is being translated.
-  await expect.poll(() => waitingNames(page.request, novelId), { timeout: 20_000 }).toEqual(['叶无缺', '天剑宗', '林雪']);
+  // Learning runs in the background once nothing is being translated, one chapter at a time: wait for all three.
+  await expect.poll(async () => (await learnedNames(page.request, novelId)).map((item) => `${item.sourceTerm} ${item.chapterCount}`).sort(), { timeout: 20_000 })
+    .toEqual(['叶无缺 3', '天剑宗 3', '林雪 3']);
 
   await page.goto(`/?novel=${novelId}&chapter=1&view=settings`);
   const section = page.getByRole('region', { name: 'Names to review' });

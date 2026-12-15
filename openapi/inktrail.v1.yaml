@@ -799,6 +799,41 @@ paths:
           $ref: '#/components/responses/TranslationProviderFailed'
         '500':
           $ref: '#/components/responses/InternalError'
+  /api/v1/novels/{novelId}/chapters/{chapterNumber}/context:
+    parameters:
+      - $ref: '#/components/parameters/NovelId'
+      - $ref: '#/components/parameters/ChapterNumber'
+    get:
+      operationId: getChapterContext
+      summary: Read the novel context of a chapter
+      description: The characters in the chapter and where it takes place. A context read from an older English revision counts as none.
+      responses:
+        '200':
+          description: Context state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChapterContextState'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    post:
+      operationId: buildChapterContext
+      summary: Build the novel context of a chapter in the background
+      description: >-
+        Starts one model call that carries the nearest earlier chapter's context forward to this chapter. Builds run one
+        at a time, after any running translation, and only for the chapter last asked for in the novel. Returns the
+        current state; poll GET until it is ready or failed.
+      responses:
+        '200':
+          description: Context state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ChapterContextState'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
   /api/v1/novels/{novelId}/verified-memory:
     parameters:
       - $ref: '#/components/parameters/NovelId'
@@ -2070,6 +2105,35 @@ components:
         createdAt:
           type: string
           format: date-time
+    ChapterContextState:
+      type: object
+      required: [status]
+      properties:
+        status:
+          type: string
+          enum: [none, waiting, building, ready, failed]
+          description: waiting means the build is queued until no translation is running.
+        error: { type: string, description: Why the last build failed. Only when failed. }
+        priorChapterNumber:
+          type: integer
+          nullable: true
+          description: The earlier chapter whose context was carried forward, or null when the chapter started fresh. Only when ready.
+        context:
+          type: object
+          required: [characters, location]
+          description: Only when ready.
+          properties:
+            location: { type: string }
+            characters:
+              type: array
+              items:
+                type: object
+                required: [name, cultivationLevel, sectAffiliation, relationshipToProtagonist]
+                properties:
+                  name: { type: string }
+                  cultivationLevel: { type: string }
+                  sectAffiliation: { type: string }
+                  relationshipToProtagonist: { type: string }
     ReaderChapter:
       allOf:
         - $ref: '#/components/schemas/Chapter'

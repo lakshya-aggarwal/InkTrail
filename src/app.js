@@ -4,6 +4,7 @@ import { basename, dirname, join } from 'node:path';
 import { createChapterRepository } from './chapters/chapter-repository.js';
 import { openDatabase } from './db/database.js';
 import { migrate } from './db/migrate.js';
+import { createNovelContextService } from './context/novel-context-service.js';
 import { createFeedbackVerificationService } from './feedback/feedback-verification-service.js';
 import { createEpubBuilder, writeEpubArchive } from './epub/epub-builder.js';
 import { createExportRepository } from './epub/export-repository.js';
@@ -148,8 +149,11 @@ export async function createApp({ databasePath, exportRoot = join(dirname(databa
   let closing = false;
   let learnTimer;
   const feedbackVerificationService = createFeedbackVerificationService({ database, repositories, provider: translationProvider, clock });
-  // A feedback check holds the model for minutes, like a translation.
-  const translationIdle = () => !closing && translationService.inFlight() === 0 && feedbackVerificationService.inFlight() === 0 && readingTranslator.isIdle() && !repositories.jobs.hasActiveTranslationJob();
+  // A feedback check or a novel context build holds the model for minutes, like a translation. Context waits for the
+  // translations a reader is waiting on; name learning waits for everything.
+  const translationsIdle = () => !closing && translationService.inFlight() === 0 && feedbackVerificationService.inFlight() === 0 && readingTranslator.isIdle() && !repositories.jobs.hasActiveTranslationJob();
+  const novelContextService = createNovelContextService({ database, repositories, provider: translationProvider, clock, isIdle: translationsIdle });
+  const translationIdle = () => translationsIdle() && novelContextService.inFlight() === 0;
   const learnSlice = async () => {
     let learned = false;
     try {
@@ -164,6 +168,7 @@ export async function createApp({ databasePath, exportRoot = join(dirname(databa
     libraryService: createLibraryService(repositories, sourceImportService),
     translationService,
     feedbackVerificationService,
+    novelContextService,
     jobService,
     linkService,
     readingTranslator,
@@ -206,6 +211,7 @@ export async function createApp({ databasePath, exportRoot = join(dirname(databa
         await runner.stop();
         clearTimeout(indexTimer);
         clearTimeout(learnTimer);
+        novelContextService.close();
         database.close();
         if (serverError) throw serverError;
       })();

@@ -141,6 +141,20 @@ const fixtureTranslationProvider = {
       terms: [{ source, translation: 'Fixture Name', type: 'name', note: '', gender: 'female' }]
     };
   },
+  // The sect comes back in Chinese, so the follow-up call that puts leftover Chinese into English runs too.
+  async buildNovelContext(chapter, previous) {
+    await new Promise((resolve) => setTimeout(resolve, 600));
+    return {
+      characters: [
+        { name: 'Fixture Hero', cultivationLevel: 'Saint', sectAffiliation: '青云宗', relationshipToProtagonist: 'Protagonist' },
+        ...(previous?.characters ?? []).filter((character) => character.name !== 'Fixture Hero')
+      ],
+      location: previous ? `${previous.location}, further in` : 'Fixture Valley'
+    };
+  },
+  async translateNovelContextFields(fields) {
+    return fields.map(({ id }) => ({ id, translation: 'Azure Cloud Sect' }));
+  },
   async learnNames(pairs) {
     const chinese = pairs.map((pair) => pair.chinese).join('\n');
     return FIXTURE_NAMES.filter((name) => chinese.includes(name.chinese));

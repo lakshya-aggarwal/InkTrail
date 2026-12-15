@@ -1096,6 +1096,7 @@ function showReaderMessage(title, message) {
   chapterTitle.textContent = title;
   chapterText.replaceChildren(Object.assign(document.createElement('p'), { textContent: message }));
   showWarnings([]);
+  void loadContext(null);
   chapterInfo.hidden = true;
   translationStatus.textContent = '';
   resetFeedbackForm();
@@ -1202,6 +1203,66 @@ function showChapterInfo(chapter, hasTranslation) {
   chapterInfo.hidden = parts.length === 0;
 }
 
+const CONTEXT_KEY = 'inktrail.context';
+const CONTEXT_POLL_MS = 1500;
+const contextEnabled = document.querySelector('#context-enabled');
+const contextStatus = document.querySelector('#context-status');
+const contextDetails = document.querySelector('#context-details');
+const contextRetry = document.querySelector('#context-retry');
+let contextChapter = null;
+let contextTicket = 0;
+contextEnabled.checked = localStorage.getItem(CONTEXT_KEY) === 'on';
+
+function showContextStatus(message, { retry = false } = {}) {
+  contextStatus.textContent = message;
+  contextDetails.hidden = true;
+  contextRetry.hidden = !retry;
+}
+
+function showContext(chapter, { context, priorChapterNumber }) {
+  const characters = context.characters.map((character) => element('li', {},
+    element('strong', {}, character.name),
+    ` - Cultivation: ${character.cultivationLevel || 'unknown'}; sect: ${character.sectAffiliation || 'unknown'}; relation: ${character.relationshipToProtagonist || 'unknown'}`));
+  document.querySelector('#context-characters').replaceChildren(...(characters.length ? characters : [element('li', {}, 'No named characters in this chapter.')]));
+  document.querySelector('#context-location').textContent = context.location || 'Not stated in this chapter.';
+  if (priorChapterNumber === null) showContextStatus('Started fresh at this chapter.');
+  else if (priorChapterNumber === chapter.chapterNumber - 1) showContextStatus('');
+  else showContextStatus(`Carried on from chapter ${priorChapterNumber}, the nearest earlier chapter with context, so some facts may be out of date.`);
+  contextDetails.hidden = false;
+}
+
+// Legacy behaviour: with context on, every chapter opened in English gets its context built, one model call each.
+async function loadContext(chapter) {
+  contextChapter = chapter;
+  const ticket = ++contextTicket;
+  if (!chapter || !contextEnabled.checked) return showContextStatus('');
+  if (!chapter.translatedText || !chapter.translationRevisionId) return showContextStatus('Context is built once this chapter is in English.');
+  const path = `/api/v1/novels/${encodeURIComponent(chapter.novelId)}/chapters/${chapter.chapterNumber}/context`;
+  try {
+    let result = await request(path, { method: 'POST' });
+    while (result.status === 'building' || result.status === 'waiting') {
+      if (ticket !== contextTicket) return;
+      showContextStatus(result.status === 'waiting'
+        ? 'Waiting for translations to finish before building context.'
+        : 'Building context for this chapter. This takes a minute or two.');
+      await new Promise((resolve) => window.setTimeout(resolve, CONTEXT_POLL_MS));
+      if (ticket !== contextTicket) return;
+      result = await request(path);
+    }
+    if (ticket !== contextTicket) return;
+    if (result.status === 'ready') showContext(chapter, result);
+    else showContextStatus(`Context could not be built: ${result.error ?? 'unknown error'}`, { retry: true });
+  } catch (error) {
+    if (ticket === contextTicket) showContextStatus(`Context could not be built: ${error.message}`, { retry: true });
+  }
+}
+
+contextEnabled.addEventListener('change', () => {
+  localStorage.setItem(CONTEXT_KEY, contextEnabled.checked ? 'on' : 'off');
+  void loadContext(contextChapter);
+});
+contextRetry.addEventListener('click', () => void loadContext(contextChapter));
+
 const chapterWarnings = document.querySelector('#chapter-warnings');
 function showWarnings(warnings) {
   chapterWarnings.hidden = warnings.length === 0;
@@ -1240,6 +1301,7 @@ function renderChapter(chapter, { focus = false } = {}) {
   reportTranslation.hidden = !hasTranslation;
   showWarnings(hasTranslation ? chapter.warnings ?? [] : []);
   showChapterInfo(chapter, hasTranslation);
+  void loadContext(chapter);
   setNavigationAvailability(chapter);
   hideWorkspace();
   startReading(chapter, hasTranslation);
