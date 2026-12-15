@@ -21,6 +21,12 @@ export function createChapterSearch({ database, served }) {
   const mapped = database.prepare('select id from chapter_search_map where chapter_id = ?');
   const map = database.prepare('insert into chapter_search_map (chapter_id, novel_id) values (?, ?)');
   const unindex = database.prepare('delete from chapter_search where rowid = ?');
+  // A delete from a contentless FTS5 table leaves the connection's last insert rowid at an internal page id above 2^53,
+  // and node:sqlite throws reading it back from that run() and every later one on the connection, until a row is
+  // inserted. So the delete reads it as a BigInt, and a one-row write right after puts it back in range.
+  unindex.setReadBigInts(true);
+  database.exec('create temp table if not exists last_rowid_reset (id integer primary key)');
+  const resetLastRowid = database.prepare('insert or replace into temp.last_rowid_reset (id) values (1)');
   const index = database.prepare('insert into chapter_search (rowid, title, body) values (?, ?, ?)');
   const matches = database.prepare(`
     select m.chapter_id from chapter_search join chapter_search_map m on m.id = chapter_search.rowid
@@ -45,7 +51,10 @@ export function createChapterSearch({ database, served }) {
     const row = chapter.get(chapterId);
     const content = row && readable(row);
     let id = mapped.get(chapterId)?.id;
-    if (id !== undefined) unindex.run(id);
+    if (id !== undefined) {
+      unindex.run(id);
+      resetLastRowid.run();
+    }
     if (!content) return;
     id ??= map.run(chapterId, row.novel_id).lastInsertRowid;
     index.run(id, content.title, content.paragraphs.join('\n\n'));
