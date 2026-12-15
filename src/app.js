@@ -28,6 +28,7 @@ import { createKujiangAdapter } from './sources/kujiang-adapter.js';
 import { createIqiyiAdapter } from './sources/iqiyi-adapter.js';
 import { createPiaotiaAdapter } from './sources/piaotia-adapter.js';
 import { createLinkService } from './sources/link-service.js';
+import { createReadingTranslator } from './translation/reading-translator.js';
 import { createWebLinkRepository } from './sources/web-link-repository.js';
 import { createChapterSearch } from './search/chapter-search.js';
 import { createSourceImportService } from './sources/source-import-service.js';
@@ -59,7 +60,7 @@ async function serveBrowserAsset(request, response) {
   return true;
 }
 
-export async function createApp({ databasePath, exportRoot = join(dirname(databasePath), 'exports'), fetch = globalThis.fetch, translationProvider = createOllamaTranslationProvider({ fetch }), writeEpubArchive: archiveWriter = writeEpubArchive, runnerOptions = {}, piaotiaOptions = {}, novelPingExtractor = createNovelPingExtractor({ fetch }) }) {
+export async function createApp({ databasePath, exportRoot = join(dirname(databasePath), 'exports'), fetch = globalThis.fetch, translationProvider = createOllamaTranslationProvider({ fetch }), writeEpubArchive: archiveWriter = writeEpubArchive, runnerOptions = {}, piaotiaOptions = {}, readingOptions = {}, novelPingExtractor = createNovelPingExtractor({ fetch }) }) {
   const database = openDatabase({ databasePath });
   try {
     migrate(database);
@@ -137,12 +138,14 @@ export async function createApp({ databasePath, exportRoot = join(dirname(databa
     indexTimer = setTimeout(indexSlice, handled > 0 ? 10 : 2_000).unref();
   };
   indexTimer = setTimeout(indexSlice, 0).unref();
+  const linkService = createLinkService({ repositories, adapterRegistry, sourceCatalogService, sourceImportService, jobService });
   const router = createRouter({
     libraryService: createLibraryService(repositories, sourceImportService),
     translationService,
     feedbackVerificationService: createFeedbackVerificationService({ database, repositories }),
     jobService,
-    linkService: createLinkService({ repositories, adapterRegistry, sourceCatalogService, sourceImportService, jobService }),
+    linkService,
+    readingTranslator: createReadingTranslator({ repositories, translationService, linkService, ...readingOptions }),
     sourceCatalogService,
     sourceResolutionService,
     chapterSearch,

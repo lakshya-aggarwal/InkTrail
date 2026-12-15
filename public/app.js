@@ -8,6 +8,9 @@ const chapterNumber = document.querySelector('#chapter-number');
 const chapterTitle = document.querySelector('#chapter-title');
 const chapterText = document.querySelector('#chapter-text');
 const translationStatus = document.querySelector('#translation-status');
+const translating = document.querySelector('#translating');
+const translatingStatus = document.querySelector('#translating-status');
+const translatingRetry = document.querySelector('#translating-retry');
 const reportTranslation = document.querySelector('#report-translation');
 const feedbackForm = document.querySelector('#feedback-form');
 const feedbackSelectedText = document.querySelector('#feedback-selected-text');
@@ -942,12 +945,83 @@ document.querySelector('#peek-keep').addEventListener('click', () => {
   savePosition(currentChapter);
 });
 
+// Opening a chapter translates it, then the next two, on the server; this polls until the open chapter has English.
+let readingToken = 0;
+let readingTimer = null;
+
+function stopReading() {
+  readingToken += 1;
+  if (readingTimer !== null) clearTimeout(readingTimer);
+  readingTimer = null;
+  translating.hidden = true;
+}
+
+function showTranslating(message, { retry = false } = {}) {
+  translatingStatus.textContent = message;
+  translatingRetry.hidden = !retry;
+  translating.hidden = false;
+}
+
+async function startReading(chapter, hasTranslation) {
+  stopReading();
+  if (!chapter.needsTranslation) return;
+  const token = readingToken;
+  const path = `/api/v1/novels/${encodeURIComponent(chapter.novelId)}/chapters/${chapter.chapterNumber}`;
+  const current = () => token === readingToken && currentChapter?.id === chapter.id && !reader.hidden;
+  if (!hasTranslation) showTranslating('Translating this chapter. The Chinese text shows until the English is ready.');
+  try {
+    await request(`${path}/reading`, { method: 'POST' });
+  } catch (error) {
+    if (current() && !hasTranslation) showTranslating(`Translation could not start: ${error.message}.`, { retry: true });
+    return;
+  }
+  if (hasTranslation) return;
+  const poll = async () => {
+    readingTimer = null;
+    if (!current()) return;
+    try {
+      const status = await request(`/api/v1/novels/${encodeURIComponent(chapter.novelId)}/reading`);
+      if (!current()) return;
+      const mine = status.chapterNumber === chapter.chapterNumber;
+      if (mine && status.error?.chapterNumber === chapter.chapterNumber) {
+        showTranslating(`Translation stopped: ${status.error.message}.`, { retry: status.error.retryable });
+        return;
+      }
+      if (mine && status.retrying?.chapterNumber === chapter.chapterNumber) {
+        showTranslating(`Translating this chapter. ${sentence(status.retrying.message)}; trying again (attempt ${status.retrying.attempt + 1} of 3).`);
+      }
+      if (!mine || !status.pending.includes(chapter.chapterNumber)) {
+        const fresh = await request(path);
+        if (!current()) return;
+        if (fresh.translationRevisionId) {
+          // English paragraphs line up with the Chinese ones, so the reader stays on the paragraph they were reading.
+          const paragraph = topParagraph();
+          renderChapter(fresh);
+          if (paragraph > 0) chapterText.children[Math.min(paragraph, chapterText.children.length - 1)]?.scrollIntoView({ block: 'start' });
+          return;
+        }
+        // Another chapter of this novel took over its window, for example in a second tab: ask again for this one.
+        if (!mine) await request(`${path}/reading`, { method: 'POST' });
+      }
+    } catch (error) {
+      if (current()) showTranslating(`Checking the translation failed: ${error.message}. Retrying.`);
+    }
+    if (current()) readingTimer = setTimeout(poll, 1500);
+  };
+  readingTimer = setTimeout(poll, 1000);
+}
+
+translatingRetry.addEventListener('click', () => {
+  if (currentChapter) void startReading(currentChapter, false);
+});
+
 function showSettingsPrompt(message) {
   settingsPrompt.textContent = message;
   settingsPrompt.hidden = false;
 }
 
 function showReaderMessage(title, message) {
+  stopReading();
   stopTracking();
   endObserver.disconnect();
   showView('reader');
@@ -1025,11 +1099,11 @@ function renderChapter(chapter, { focus = false } = {}) {
     return element('p', {}, paragraph, bookmark);
   }));
   chapterText.lang = hasTranslation ? 'en' : chapter.sourceLanguage;
-  translationStatus.textContent = hasTranslation || !chapter.needsTranslation ? '' : 'English translation unavailable. Showing the original Chinese.';
+  translationStatus.textContent = '';
   reportTranslation.hidden = !hasTranslation;
   setNavigationAvailability(chapter);
   hideWorkspace();
-  if (chapter.needsTranslation) showSettingsPrompt('This chapter is not translated yet. Queue a translation in Novel settings.');
+  startReading(chapter, hasTranslation);
   if (focus) {
     chapterTitle.focus({ preventScroll: true });
     // On narrow screens the shelf stacks above the reader, so the page top is not the chapter.

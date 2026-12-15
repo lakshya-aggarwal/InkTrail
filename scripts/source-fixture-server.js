@@ -85,6 +85,13 @@ async function fixtureFetch(url) {
   const chapterId = new URL(value).pathname.split('/').at(-1);
   if (chapterId === '7918') await new Promise((resolve) => setTimeout(resolve, 2_500));
   const fixtureMode = chapterId.startsWith('7') ? chapterId.at(-1) : null;
+  if (fixtureMode === '6') {
+    // A slow chapter long enough to scroll while it translates.
+    const paragraphs = Array.from({ length: 40 }, (_, index) => `<p>第${index + 1}段 E2E_SLOW_TRANSLATION</p>`).join('');
+    return new Response(`<h1 class="article-title">Long fixture chapter</h1><article class="article-content">${paragraphs}</article>`, {
+      headers: { 'content-type': 'text/html; charset=utf-8' }
+    });
+  }
   if (fixtureMode === '8' || fixtureMode === '9') {
     const marker = fixtureMode === '8' ? 'E2E_SLOW_TRANSLATION' : 'E2E_UNAVAILABLE_TRANSLATION';
     return new Response(`<h1 class="article-title">Fixture chapter</h1><article class="article-content"><p>测试内容 ${marker}</p></article>`, {
@@ -130,7 +137,8 @@ const app = await createApp({
   translationProvider: fixtureTranslationProvider,
   runnerOptions: { retryDelayMs: 5 },
   // Saved fixture pages need no polite spacing; it would hold the shared job runner for seconds.
-  piaotiaOptions: { minIntervalMs: 0 }
+  piaotiaOptions: { minIntervalMs: 0 },
+  readingOptions: { retryMs: 5 }
 });
 const port = Number(process.env.PORT ?? 4278);
 app.server.listen(port, '127.0.0.1');

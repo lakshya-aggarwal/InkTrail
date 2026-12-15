@@ -25,6 +25,15 @@ export function createWebLinkRepository(database, clock) {
   const chapterRow = database.prepare('select id from chapters where novel_id = ? and chapter_number = ?');
   const latestCatalog = database.prepare('select id, canonical_book_url, site from source_catalogs where novel_id = ? order by created_at desc, rowid desc limit 1');
   const entryUrls = database.prepare('select normalized_url from source_catalog_entries where catalog_id = ?');
+  const entriesAfterChapter = database.prepare(`
+    select next.ordinal, next.source_url, next.normalized_url, next.source_title
+    from chapters
+    join chapter_sources on chapter_sources.chapter_id = chapters.id
+    join source_catalog_entries as current on current.catalog_id = ? and current.normalized_url = chapter_sources.normalized_url
+    join source_catalog_entries as next on next.catalog_id = current.catalog_id and next.ordinal > current.ordinal and next.ordinal <= current.ordinal + ?
+    where chapters.novel_id = ? and chapters.chapter_number = ?
+    order by next.ordinal
+  `);
   const entriesInRange = database.prepare('select ordinal, source_url, normalized_url, source_title from source_catalog_entries where catalog_id = ? and ordinal between ? and ? order by ordinal');
 
   return {
@@ -58,6 +67,11 @@ export function createWebLinkRepository(database, clock) {
     latestCatalog(novelId) {
       const row = latestCatalog.get(novelId);
       return row ? { id: row.id, canonicalBookUrl: row.canonical_book_url, site: row.site } : null;
+    },
+
+    // The catalog entries that follow the one a reader chapter was imported from.
+    catalogEntriesAfterChapter(catalogId, novelId, chapterNumber, count) {
+      return entriesAfterChapter.all(catalogId, count, novelId, chapterNumber).map((row) => ({ ordinal: row.ordinal, sourceUrl: row.source_url, normalizedUrl: row.normalized_url, sourceTitle: row.source_title }));
     },
 
     catalogEntryUrls(catalogId) {

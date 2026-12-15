@@ -27,7 +27,7 @@ async function otherSites(url) {
   return null;
 }
 
-async function startApp(t, { grown = () => false } = {}) {
+async function startApp(t, { grown = () => false, translationProvider = { provider: 'fake', model: 'fake', async translate() { throw new Error('unused'); } } } = {}) {
   const directory = await mkdtemp(join(tmpdir(), 'inktrail-links-'));
   const fixtureFetch = async (url) => {
     const other = await otherSites(String(url));
@@ -42,7 +42,7 @@ async function startApp(t, { grown = () => false } = {}) {
     }
     return new Response(body, { headers: { 'content-type': 'text/html' } });
   };
-  const app = await createApp({ databasePath: join(directory, 'inktrail.sqlite'), fetch: fixtureFetch, piaotiaOptions: { minIntervalMs: 0 }, translationProvider: { provider: 'fake', model: 'fake', async translate() { throw new Error('unused'); } } });
+  const app = await createApp({ databasePath: join(directory, 'inktrail.sqlite'), fetch: fixtureFetch, piaotiaOptions: { minIntervalMs: 0 }, translationProvider });
   app.server.listen(0, '127.0.0.1');
   await once(app.server, 'listening');
   t.after(async () => { await app.close(); await rm(directory, { recursive: true, force: true }); });
@@ -190,4 +190,24 @@ test('Kujiang and iQiyi chapter links open their novels at the pasted chapter', 
   assert.equal(iqiyi.status, 201);
   assert.equal(iqiyi.body.chapterNumber, 2);
   assert.equal(iqiyi.body.importing, 1);
+});
+
+test('reading a chapter translates it and the next two, importing them if needed', { timeout: 30_000 }, async (t) => {
+  const translationProvider = {
+    provider: 'fake',
+    model: 'fake',
+    async translate({ originalChinese }) {
+      return { paragraphs: originalChinese.split(/\n\s*\n/).filter(Boolean).map((_, index) => `English ${index + 1}.`), model: 'fake' };
+    }
+  };
+  const { call } = await startApp(t, { translationProvider });
+  const opened = await call('POST', '/links', { url: `${book}102.html` });
+  const { novelId } = opened.body;
+  const started = await call('POST', `/novels/${novelId}/chapters/2/reading`);
+  assert.equal(started.status, 202);
+  assert.deepEqual(started.body.pending, [2, 3, 4]);
+  for (let tries = 0; tries < 100 && (await call('GET', `/novels/${novelId}/reading`)).body.pending.length > 0; tries += 1) await new Promise((resolve) => setTimeout(resolve, 50));
+  for (const number of [2, 3, 4]) assert.match((await call('GET', `/novels/${novelId}/chapters/${number}`)).body.translatedText, /English 1\./, `chapter ${number}`);
+  assert.equal((await call('GET', `/novels/${novelId}/reading`)).body.error, null);
+  assert.equal((await call('POST', `/novels/${novelId}/chapters/99/reading`)).status, 404);
 });

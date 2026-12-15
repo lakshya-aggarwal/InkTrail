@@ -138,6 +138,18 @@ export function createLinkService({ repositories, adapterRegistry, sourceCatalog
     },
 
     // Fetches the source's chapter list again and imports whatever is new, as the legacy reader followed "next" links.
+    // Imports the next chapters after a reader chapter from the latest source chapter list, so reading ahead has
+    // something to translate even before the background import reaches them. Returns their reader chapter numbers.
+    async ensureFollowingChapters(novelId, chapterNumber, count) {
+      const catalog = links.latestCatalog(novelId);
+      if (!catalog) return [];
+      const numbers = [];
+      for (const entry of links.catalogEntriesAfterChapter(catalog.id, novelId, chapterNumber, count)) {
+        numbers.push(await ensureChapter(novelId, catalog.id, entry));
+      }
+      return numbers;
+    },
+
     async checkForNewChapters(novelId) {
       repositories.novels.getNovel(novelId);
       const latest = links.latestCatalog(novelId);

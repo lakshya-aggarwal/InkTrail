@@ -264,7 +264,7 @@ async function writeDownload(response, download, exportId) {
   });
 }
 
-export function createRouter({ libraryService, translationService, feedbackVerificationService, jobService, linkService, sourceCatalogService, sourceResolutionService, metadataService, epubBuilder, epubImportService, chapterSearch, repositories, createBackup }) {
+export function createRouter({ libraryService, translationService, feedbackVerificationService, jobService, linkService, readingTranslator, sourceCatalogService, sourceResolutionService, metadataService, epubBuilder, epubImportService, chapterSearch, repositories, createBackup }) {
   return async function router(request, response) {
     const { method } = request;
     const { pathname, searchParams } = new URL(request.url ?? '/', 'http://localhost');
@@ -285,6 +285,29 @@ export function createRouter({ libraryService, translationService, feedbackVerif
       await handle(response, undefined, async () => {
         const opened = await linkService.openLink(await readObject(request));
         writeJson(response, opened.created ? 201 : 200, opened);
+      });
+      return;
+    }
+
+    const readingStatusMatch = /^\/api\/v1\/novels\/([^/]+)\/reading$/.exec(pathname);
+    if (method === 'GET' && readingStatusMatch) {
+      const novelId = decodePathParameter(response, readingStatusMatch[1]);
+      if (novelId === undefined) return;
+      await handle(response, novelId, async () => {
+        libraryService.getNovel(novelId);
+        writeJson(response, 200, readingTranslator.status(novelId));
+      });
+      return;
+    }
+    const readingMatch = /^\/api\/v1\/novels\/([^/]+)\/chapters\/([^/]+)\/reading$/.exec(pathname);
+    if (method === 'POST' && readingMatch) {
+      const novelId = decodePathParameter(response, readingMatch[1]);
+      if (novelId === undefined) return;
+      const chapterNumber = decodePathParameter(response, readingMatch[2]);
+      if (chapterNumber === undefined) return;
+      await handle(response, (error) => chapterResourceId(error, novelId, chapterNumber), async () => {
+        libraryService.getReaderChapter(novelId, chapterNumber);
+        writeJson(response, 202, readingTranslator.read(novelId, Number(chapterNumber)));
       });
       return;
     }

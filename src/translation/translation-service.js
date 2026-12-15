@@ -35,7 +35,8 @@ export function createTranslationService({ database, repositories, provider, qua
       return { items: await provider.listModels(), defaultModel: provider.model };
     },
 
-    async translateChapter({ novelId, chapterNumber, claim = null, model: model_ = undefined }) {
+    // onlyIfUntranslated keeps an English revision that appeared while this one was being made, as a claimed job does.
+    async translateChapter({ novelId, chapterNumber, claim = null, model: model_ = undefined, onlyIfUntranslated = false }) {
       if (repositories.library && !repositories.library.getLanguage(novelId).needsTranslation) throw new ConflictError('this novel is already in English');
       const chapter = repositories.chapters.getSourcedChapter(novelId, chapterNumber);
       const priorContext = repositories.chapters.listPriorSourcedOriginalTexts(novelId, chapterNumber);
@@ -132,6 +133,8 @@ export function createTranslationService({ database, repositories, provider, qua
             claimToken: claim.claimToken,
             chapterId: chapter.id
           });
+        }
+        if (claim !== null || onlyIfUntranslated) {
           const revision = repositories.chapters.listTranslationRevisions(chapter.id).at(-1);
           if (revision) {
             return { status: 'checkpoint_complete', revision, findings: [] };

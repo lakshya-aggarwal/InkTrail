@@ -84,6 +84,22 @@
       ] } }]
     },
     {
+      "name": "Read chapter",
+      "request": { "method": "POST", "url": "{{baseUrl}}/api/v1/novels/{{linkedNovelId}}/chapters/2/reading" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('starts the reading window', () => pm.expect(pm.response.code).to.equal(202));",
+        "pm.test('the window opens at the chapter read', () => pm.expect(pm.response.json().chapterNumber).to.equal(2));"
+      ] } }]
+    },
+    {
+      "name": "Get reading status",
+      "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/novels/{{linkedNovelId}}/reading" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('reports the reading window', () => pm.expect(pm.response.code).to.equal(200));",
+        "pm.test('lists the chapters still to translate', () => pm.expect(pm.response.json().pending).to.be.an('array'));"
+      ] } }]
+    },
+    {
       "name": "Discover source catalog",
       "request": {
         "method": "POST",

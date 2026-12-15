@@ -146,6 +146,9 @@ img.cover { height: auto; object-fit: cover; width: 100%; }
 #settings-title { font-size: clamp(1.75rem, 4vw, 2.5rem); line-height: 1.15; margin: 0 0 1.5rem; overflow-wrap: anywhere; }
 .settings-header button, .reader-tools button { white-space: nowrap; }
 .reader-tools { margin: 0 0 1rem; text-align: right; }
+#translating { align-items: center; background: var(--paper-deep); border-left: 4px solid var(--clay); display: flex; flex-wrap: wrap; gap: 0.5rem 1rem; justify-content: space-between; margin: 1rem 0 0; padding: 0.75rem 1rem; }
+#translating[hidden] { display: none; }
+#translating-status { font-family: system-ui, sans-serif; font-size: 0.9rem; margin: 0; }
 #settings-prompt { background: var(--paper-deep); border-left: 4px solid var(--moss); font-family: system-ui, sans-serif; font-size: 0.9rem; margin: 1rem 0 0; padding: 0.75rem 1rem; }
 #novel-details { overflow-wrap: anywhere; }
 #novel-details h2 { font-size: 1.25rem; line-height: 1.25; margin: 0 0 0.75rem; }

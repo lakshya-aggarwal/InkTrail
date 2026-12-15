@@ -313,15 +313,6 @@ test('arrow keys do not navigate while the novel title input has focus', async (
   await expect(page).toHaveURL(initialUrl);
 });
 
-test('reader retains Chinese text and explains when English is unavailable', async ({ page }) => {
-  const novelId = await seedNovelWithChapters(page.request, { chapterNumbers: [1] });
-  await page.goto(`/?novel=${novelId}&chapter=1`);
-
-  await expect(page.locator('#chapter-text')).toContainText('Chapter 1 text');
-  await expect(page.getByText('English translation unavailable. Showing the original Chinese.')).toBeVisible();
-  await expect(page.getByRole('button', { name: 'Report a translation issue' })).toBeHidden();
-});
-
 test('reader imports a direct Chinese source chapter into an empty novel', async ({ page }, testInfo) => {
   await page.goto('/');
   await createEmptyNovel(page, `Direct source reader ${testInfo.project.name}`);

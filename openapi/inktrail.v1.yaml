@@ -523,6 +523,42 @@ paths:
           $ref: '#/components/responses/ValidationError'
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/v1/novels/{novelId}/chapters/{chapterNumber}/reading:
+    parameters:
+      - $ref: '#/components/parameters/NovelId'
+      - $ref: '#/components/parameters/ChapterNumber'
+    post:
+      operationId: readChapter
+      summary: Translate the chapter being read, then the next two
+      description: >-
+        Replaces the novel's reading window with this chapter and the two after it. Chapters with English are skipped,
+        read-ahead chapters not imported yet are imported from the latest source chapter list, and a chapter a
+        translation job is working on is waited for. One chapter is sent to the model at a time, for the novel opened
+        most recently. English novels start nothing.
+      responses:
+        '202':
+          description: Reading window started or already running
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadingStatus'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/novels/{novelId}/reading:
+    parameters:
+      - $ref: '#/components/parameters/NovelId'
+    get:
+      operationId: getReadingStatus
+      summary: The novel's reading window
+      responses:
+        '200':
+          description: Reading window status; empty when nothing was read since the server started
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReadingStatus'
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/v1/novels/{novelId}/chapters/{chapterNumber}/translations:
     parameters:
       - $ref: '#/components/parameters/NovelId'
@@ -1418,6 +1454,47 @@ components:
           format: uri
           description: Supported HTTPS source book URL. iQiyi detail, catalog, and reader links canonicalize to its detail URL.
           example: https://www.kujiang.com/book/9
+    ReadingStatus:
+      type: object
+      required: [chapterNumber, pending, current, retrying, error]
+      properties:
+        chapterNumber:
+          type: integer
+          nullable: true
+          description: The chapter the window was opened for.
+        pending:
+          type: array
+          items:
+            type: integer
+          description: Chapters still to translate, in order.
+        current:
+          type: integer
+          nullable: true
+          description: The chapter being translated or waited for now.
+        retrying:
+          type: object
+          nullable: true
+          description: A timeout or unreachable model being tried again; three attempts are made before error is set.
+          required: [chapterNumber, attempt, message]
+          properties:
+            chapterNumber:
+              type: integer
+            attempt:
+              type: integer
+              minimum: 1
+            message:
+              type: string
+        error:
+          type: object
+          nullable: true
+          required: [chapterNumber, message, retryable]
+          properties:
+            chapterNumber:
+              type: integer
+            message:
+              type: string
+            retryable:
+              type: boolean
     OpenedLink:
       type: object
       required: [novelId, chapterNumber, created, importing]

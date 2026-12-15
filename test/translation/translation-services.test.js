@@ -187,6 +187,27 @@ test('skips a claim-bound translation when a direct translation already complete
   assert.equal(database.prepare('select count(*) as count from translation_quality_findings').get().count, 2);
 });
 
+test('a reading translation keeps English that a job wrote while it was being made', async (t) => {
+  const { database, repositories } = fixture();
+  t.after(() => database.close());
+  const novel = repositories.novels.createNovel({ title: 'Reader and job' });
+  const chapter = seededChapter(repositories, novel, 1);
+  let jobWrites = null;
+  const slow = provider(['Reader translation.']);
+  const translate = createTranslationService({
+    database,
+    repositories,
+    provider: { ...slow, async translate(input) { await jobWrites?.(); return slow.translate(input); } }
+  });
+  // While the reader's request is with the model, a job finishes the same chapter first.
+  jobWrites = () => { jobWrites = null; repositories.chapters.addTranslationRevision({ chapterId: chapter.id, translatedText: 'Job translation.', provider: 'fake', model: 'fake' }); };
+
+  const reading = await translate.translateChapter({ novelId: novel.id, chapterNumber: 1, onlyIfUntranslated: true });
+
+  assert.equal(reading.status, 'checkpoint_complete');
+  assert.deepEqual(repositories.chapters.listTranslationRevisions(chapter.id).map(({ translatedText }) => translatedText), ['Job translation.']);
+});
+
 test('preserves a provider error without persisting a partial revision', async (t) => {
   const { database, repositories } = fixture();
   t.after(() => database.close());
