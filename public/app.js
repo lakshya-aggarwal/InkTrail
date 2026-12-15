@@ -64,6 +64,9 @@ const importSourceChapter = document.querySelector('#import-source-chapter');
 const sourceChapterImportStatus = document.querySelector('#source-chapter-import-status');
 
 const home = document.querySelector('#home');
+const settings = document.querySelector('#settings');
+const settingsTitle = document.querySelector('#settings-title');
+const settingsPrompt = document.querySelector('#settings-prompt');
 const homeStatus = document.querySelector('#home-status');
 const continueReading = document.querySelector('#continue-reading');
 const libraryFilters = document.querySelector('#library-filters');
@@ -118,7 +121,8 @@ function isIqiyiChapterUrl(value) {
 
 // A chapter opened from a search result is looked at without moving the saved place.
 const peeking = () => new URLSearchParams(window.location.search).has('peek');
-function setReaderState(novelId, chapter, { replace = false, peek = false } = {}) { window.history[replace ? 'replaceState' : 'pushState']({}, '', `/?${new URLSearchParams({ novel: novelId, chapter: String(chapter), ...(peek ? { peek: '1' } : {}) })}`); }
+const inSettings = () => new URLSearchParams(window.location.search).get('view') === 'settings';
+function setReaderState(novelId, chapter, { replace = false, peek = false, settings = false } = {}) { window.history[replace ? 'replaceState' : 'pushState']({}, '', `/?${new URLSearchParams({ novel: novelId, chapter: String(chapter), ...(peek ? { peek: '1' } : {}), ...(settings ? { view: 'settings' } : {}) })}`); }
 
 async function request(path, options) {
   const response = await fetch(path, options);
@@ -199,6 +203,7 @@ function sourceChapterImportStillSelected(novelId, token) {
 }
 
 function hideWorkspace() {
+  settingsPrompt.hidden = true;
   workspaceToken += 1;
   translationModelRefreshToken += 1;
   stopWorkspacePolling();
@@ -429,6 +434,7 @@ async function refreshWorkspace(novelId, token = workspaceToken) {
     renderWorkspaceExport(exportItem, novelId);
     renderSourceCatalog(currentCatalog, detail, sourceImport);
     if (!currentChapter && currentCatalog?.importedEntryCount > 0) {
+      setReaderState(novelId, 1, { replace: true });
       await showChapter(novelId, 1);
       return;
     }
@@ -510,6 +516,7 @@ function stopTracking() {
 function showView(view) {
   home.hidden = view !== 'home';
   reader.hidden = view !== 'reader';
+  settings.hidden = view !== 'settings';
 }
 
 // Saves run one at a time so an older position can never land after a newer one.
@@ -625,8 +632,8 @@ function shelfCard(entry) {
   const cover = entry.coverVersion
     ? element('img', { className: 'cover', alt: '', src: `${novelPath(entry.id)}/cover?v=${encodeURIComponent(entry.coverVersion)}` })
     : element('span', { className: 'cover', ariaHidden: 'true', textContent: Array.from(entry.title)[0] });
-  const details = element('button', { type: 'button', textContent: 'Details', ariaLabel: `Details for ${entry.title}` });
-  details.addEventListener('click', () => { void openDetails(entry); });
+  const details = element('button', { type: 'button', textContent: 'Settings', ariaLabel: `Settings for ${entry.title}` });
+  details.addEventListener('click', () => { void openSettings(entry.id, entry.currentChapterNumber || 1, { push: true }); });
   const byline = [entry.author, entry.tags.join(', ')].filter(Boolean).join('. ');
   return element('li', { className: 'shelf-card' },
     cover,
@@ -708,8 +715,6 @@ epubConfirm.addEventListener('click', async () => {
   }
 });
 
-const detailsDialog = document.querySelector('#novel-details');
-const detailsTitle = document.querySelector('#details-title');
 const detailsView = document.querySelector('#details-view');
 const detailsReview = document.querySelector('#details-review');
 const detailsUnmapped = document.querySelector('#details-unmapped');
@@ -766,22 +771,17 @@ function reviewItem(alias) {
   return element('li', {}, form);
 }
 
-async function openDetails(entry) {
+async function loadDetails(entry) {
   detailsEntry = entry;
-  detailsTitle.textContent = entry.title;
   detailsView.replaceChildren();
   detailsReview.hidden = true;
   detailsRefresh.hidden = true;
   detailsRefresh.disabled = false;
   detailsEditor.open = false;
   detailsStatus.textContent = 'Loading...';
-  detailsDialog.showModal();
-  detailsTitle.focus();
   await changeDetails('Loading...', (path) => request(path));
 }
 
-document.querySelector('#details-close').addEventListener('click', () => detailsDialog.close());
-detailsDialog.addEventListener('close', () => { detailsEntry = null; });
 detailsRefresh.addEventListener('click', async () => {
   detailsRefresh.disabled = true;
   await changeDetails('Fetching details. Translating the summary can take a few minutes.', (path) => request(`${path}/refresh`, { method: 'POST' }));
@@ -932,6 +932,11 @@ document.querySelector('#peek-keep').addEventListener('click', () => {
   savePosition(currentChapter);
 });
 
+function showSettingsPrompt(message) {
+  settingsPrompt.textContent = message;
+  settingsPrompt.hidden = false;
+}
+
 function showReaderMessage(title, message) {
   stopTracking();
   endObserver.disconnect();
@@ -948,7 +953,7 @@ function showReaderMessage(title, message) {
   reportTranslation.hidden = true;
   hideWorkspace();
   const state = readerState();
-  if (state) showWorkspace({ novelId: state.novelId, chapterNumber: state.chapter, hasSourceProvenance: false, nextChapterNumber: null }, { setup: true });
+  if (state) showSettingsPrompt('Add chapters in Novel settings to start reading.');
   setNavigationAvailability(null);
 }
 
@@ -1013,8 +1018,8 @@ function renderChapter(chapter, { focus = false } = {}) {
   translationStatus.textContent = hasTranslation || !chapter.needsTranslation ? '' : 'English translation unavailable. Showing the original Chinese.';
   reportTranslation.hidden = !hasTranslation;
   setNavigationAvailability(chapter);
-  if (chapter.needsTranslation) showWorkspace(chapter);
-  else hideWorkspace();
+  hideWorkspace();
+  if (chapter.needsTranslation) showSettingsPrompt('This chapter is not translated yet. Queue a translation in Novel settings.');
   if (focus) {
     chapterTitle.focus({ preventScroll: true });
     // On narrow screens the shelf stacks above the reader, so the page top is not the chapter.
@@ -1423,7 +1428,42 @@ sourceImportJobControl.addEventListener('click', async () => {
     if (workspaceStillSelected(novelId, token)) sourceImportJobControl.disabled = false;
   }
 });
-window.addEventListener('keydown', (event) => { if (event.target.matches('input, textarea, select, button:not(.bookmark-paragraph), a, [contenteditable]')) return; if (event.key === 'ArrowLeft') navigate('previous'); if (event.key === 'ArrowRight') navigate('next'); });
+// Details, translation and sources for one novel live apart from the chapter text.
+async function openSettings(novelId, chapterNumber, { push = false } = {}) {
+  stopTracking();
+  endObserver.disconnect();
+  hideWorkspace();
+  if (push) setReaderState(novelId, chapterNumber, { settings: true });
+  const entry = novels.find((novel) => novel.id === novelId);
+  settingsTitle.textContent = entry?.title ?? '';
+  showView('settings');
+  renderLibrary();
+  settingsTitle.focus({ preventScroll: true });
+  window.scrollTo(0, 0);
+  void loadDetails({ id: novelId, title: entry?.title ?? '' });
+  try {
+    currentChapter = await request(`${novelPath(novelId)}/chapters/${chapterNumber}`);
+    showWorkspace(currentChapter);
+  } catch (error) {
+    // A novel with no chapters yet is set up from its source.
+    currentChapter = null;
+    showWorkspace({ novelId, chapterNumber, hasSourceProvenance: false, nextChapterNumber: null }, { setup: true });
+    if (error.message !== 'chapter not found') setWorkspaceStatus(error.message, { error: true });
+  }
+}
+
+function openRoute(state) {
+  return inSettings() ? openSettings(state.novelId, state.chapter) : showChapter(state.novelId, state.chapter, { focus: true });
+}
+
+document.querySelector('#open-settings').addEventListener('click', () => { const state = readerState(); if (state) void openSettings(state.novelId, state.chapter, { push: true }); });
+document.querySelector('#settings-back').addEventListener('click', async () => {
+  const state = readerState();
+  if (!state) return;
+  setReaderState(state.novelId, state.chapter);
+  try { await showChapter(state.novelId, state.chapter, { focus: true }); } catch (error) { showReaderMessage('No chapters yet', 'This novel has no readable chapter yet.'); }
+});
+window.addEventListener('keydown', (event) => { if (reader.hidden || event.target.matches('input, textarea, select, button:not(.bookmark-paragraph), a, [contenteditable]')) return; if (event.key === 'ArrowLeft') navigate('previous'); if (event.key === 'ArrowRight') navigate('next'); });
 home.addEventListener('click', (event) => { const button = event.target.closest('[data-novel-id]'); if (button) openNovel(button.dataset.novelId); });
 document.querySelector('#show-home').addEventListener('click', () => { window.history.pushState({}, '', '/'); void showHome(); });
 libraryFilters.addEventListener('submit', (event) => event.preventDefault());
@@ -1434,15 +1474,16 @@ librarySearch.addEventListener('input', () => {
 });
 window.addEventListener('scroll', () => {
   window.clearTimeout(positionTimer);
-  const chapter = currentChapter;
+  const chapter = reader.hidden ? null : currentChapter;
   if (chapter) positionTimer = window.setTimeout(() => savePosition(chapter), 500);
 }, { passive: true });
-window.addEventListener('popstate', async () => { stopTracking(); const state = readerState(); if (!state) return showHome(); try { await showChapter(state.novelId, state.chapter, { focus: true }); renderLibrary(); } catch (error) { showReaderMessage('Chapter unavailable', error.message); } });
+window.addEventListener('popstate', async () => { stopTracking(); const state = readerState(); if (!state) return showHome(); try { await openRoute(state); renderLibrary(); } catch (error) { showReaderMessage('Chapter unavailable', error.message); } });
 
 try {
   await refreshLibrary();
   const state = readerState();
-  if (state) await showChapter(state.novelId, state.chapter);
+  if (state && inSettings()) await openSettings(state.novelId, state.chapter);
+  else if (state) await showChapter(state.novelId, state.chapter);
   else await showHome();
 } catch (error) {
   const state = readerState();

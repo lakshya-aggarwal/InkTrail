@@ -65,8 +65,29 @@
           <ul class="bookmark-list" id="all-bookmark-list"></ul>
         </section>
       </section>
-      <section aria-labelledby="chapter-title" id="reader">
-        <nav aria-label="Chapter navigation" class="chapter-navigation"><button type="button" data-direction="previous" aria-label="Previous chapter">Previous</button><button type="button" data-direction="next" aria-label="Next chapter">Next</button></nav>
+      <section aria-labelledby="settings-title" hidden id="settings">
+        <header class="settings-header"><div><p class="eyebrow">Novel settings</p><h1 id="settings-title" tabindex="-1"></h1></div><button id="settings-back" type="button">Back to reading</button></header>
+        <section aria-label="Novel details" id="novel-details">
+          <h2>Details</h2>
+        <div id="details-view"></div>
+        <section aria-label="Unrecognized tags" hidden id="details-review"><h3>Unrecognized tags</h3><p>Name each one in English, or dismiss it.</p><ul id="details-unmapped"></ul></section>
+        <button id="details-refresh" type="button">Refresh details from source</button>
+        <p id="details-status" role="status"></p>
+        <details id="details-editor">
+          <summary>Edit details</summary>
+          <form id="details-form">
+            <label>English title<input name="title_en" maxlength="500"></label>
+            <label>Original title<input name="title_original" maxlength="500"></label>
+            <label>Written by<input name="author" maxlength="500"></label>
+            <label>Publication status<input name="status" maxlength="500"></label>
+            <label>Tags<input name="tags" placeholder="Comma-separated"></label>
+            <label>English summary<textarea name="summary_en" maxlength="8000" rows="6"></textarea></label>
+            <label>Original summary<textarea name="summary_original" maxlength="8000" rows="4"></textarea></label>
+            <p>Your edits are kept when details are refreshed. Clear a field to go back to the source's value.</p>
+            <button type="submit">Save details</button>
+          </form>
+        </details>
+        </section>
         <section aria-label="Translation workspace" hidden id="translation-workspace">
           <div class="workspace-heading"><p class="eyebrow">Workspace</p><h2 id="workspace-title">Continue this novel</h2></div>
           <form id="workspace-form" novalidate>
@@ -152,6 +173,11 @@
           </form>
           <p id="source-chapter-import-status" role="status"></p>
         </details>
+      </section>
+      <section aria-labelledby="chapter-title" id="reader">
+        <p class="reader-tools"><button id="open-settings" type="button">Novel settings</button></p>
+        <nav aria-label="Chapter navigation" class="chapter-navigation"><button type="button" data-direction="previous" aria-label="Previous chapter">Previous</button><button type="button" data-direction="next" aria-label="Next chapter">Next</button></nav>
+        <p hidden id="settings-prompt"></p>
         <details hidden id="novel-bookmarks">
           <summary>Bookmarks in this novel</summary>
           <ul class="bookmark-list" id="novel-bookmark-list"></ul>
@@ -177,27 +203,6 @@
         <nav aria-label="Chapter navigation at end of chapter" class="chapter-navigation chapter-navigation-end"><button type="button" data-direction="previous" aria-label="Previous chapter">Previous</button><button type="button" data-direction="next" aria-label="Next chapter">Next</button></nav>
       </section>
     </main>
-    <dialog aria-labelledby="details-title" id="novel-details">
-      <header><h2 id="details-title" tabindex="-1"></h2><button id="details-close" type="button">Close</button></header>
-      <div id="details-view"></div>
-      <section aria-label="Unrecognized tags" hidden id="details-review"><h3>Unrecognized tags</h3><p>Name each one in English, or dismiss it.</p><ul id="details-unmapped"></ul></section>
-      <button id="details-refresh" type="button">Refresh details from source</button>
-      <p id="details-status" role="status"></p>
-      <details id="details-editor">
-        <summary>Edit details</summary>
-        <form id="details-form">
-          <label>English title<input name="title_en" maxlength="500"></label>
-          <label>Original title<input name="title_original" maxlength="500"></label>
-          <label>Written by<input name="author" maxlength="500"></label>
-          <label>Publication status<input name="status" maxlength="500"></label>
-          <label>Tags<input name="tags" placeholder="Comma-separated"></label>
-          <label>English summary<textarea name="summary_en" maxlength="8000" rows="6"></textarea></label>
-          <label>Original summary<textarea name="summary_original" maxlength="8000" rows="4"></textarea></label>
-          <p>Your edits are kept when details are refreshed. Clear a field to go back to the source's value.</p>
-          <button type="submit">Save details</button>
-        </form>
-      </details>
-    </dialog>
     <script type="module" src="/app.js"></script>
   </body>
 </html>

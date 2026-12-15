@@ -62,8 +62,9 @@ test('novel details are fetched, edited and shown on the shelf', async ({ page }
   expect((await page.request.post(`/api/v1/novels/${novel.id}/source-catalogs`, { data: { bookUrl } })).ok()).toBeTruthy();
 
   await page.goto('/');
-  await page.getByRole('button', { name: `Details for ${title}` }).click();
-  const dialog = page.getByRole('dialog');
+  await page.getByRole('button', { name: `Settings for ${title}` }).click();
+  await expect(page.getByRole('heading', { name: title })).toBeVisible();
+  const dialog = page.getByRole('region', { name: 'Novel details' });
   await dialog.getByRole('button', { name: 'Refresh details from source' }).click();
   await expect(dialog.getByText('测试作者')).toBeVisible();
   await expect(dialog.getByText('Machine translation of the source summary.')).toBeVisible();
@@ -78,8 +79,9 @@ test('novel details are fetched, edited and shown on the shelf', async ({ page }
   await dialog.getByRole('button', { name: 'Save details' }).click();
   await expect(dialog.locator('dd', { hasText: 'Hand Written' })).toBeVisible();
   await page.screenshot({ path: testInfo.outputPath('details.png') });
-  await dialog.getByRole('button', { name: 'Close' }).click();
+  await page.getByRole('button', { name: 'Library home' }).click();
   await expect(page.locator('.shelf-card', { hasText: title })).toContainText('Hand Written');
+  await page.waitForLoadState('networkidle');
   await page.locator('.shelf-card', { hasText: title }).scrollIntoViewIfNeeded();
   await page.screenshot({ path: testInfo.outputPath('shelf.png') });
 });
