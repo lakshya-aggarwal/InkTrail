@@ -264,7 +264,7 @@ async function writeDownload(response, download, exportId) {
   });
 }
 
-export function createRouter({ libraryService, translationService, feedbackVerificationService, jobService, sourceCatalogService, sourceResolutionService, metadataService, epubBuilder, epubImportService, chapterSearch, repositories, createBackup }) {
+export function createRouter({ libraryService, translationService, feedbackVerificationService, jobService, linkService, sourceCatalogService, sourceResolutionService, metadataService, epubBuilder, epubImportService, chapterSearch, repositories, createBackup }) {
   return async function router(request, response) {
     const { method } = request;
     const { pathname, searchParams } = new URL(request.url ?? '/', 'http://localhost');
@@ -281,6 +281,22 @@ export function createRouter({ libraryService, translationService, feedbackVerif
       await handle(response, undefined, async () => writeJson(response, 200, { items: libraryService.listNovels() }));
       return;
     }
+    if (method === 'POST' && pathname === '/api/v1/links') {
+      await handle(response, undefined, async () => {
+        const opened = await linkService.openLink(await readObject(request));
+        writeJson(response, opened.created ? 201 : 200, opened);
+      });
+      return;
+    }
+
+    const sourceUpdatesMatch = /^\/api\/v1\/novels\/([^/]+)\/source-updates$/.exec(pathname);
+    if (method === 'POST' && sourceUpdatesMatch) {
+      const novelId = decodePathParameter(response, sourceUpdatesMatch[1]);
+      if (novelId === undefined) return;
+      await handle(response, novelId, async () => writeJson(response, 200, await linkService.checkForNewChapters(novelId)));
+      return;
+    }
+
     if (method === 'POST' && pathname === '/api/v1/novels') {
       await handle(response, undefined, async () => writeJson(response, 201, libraryService.createNovel(await readJson(request))));
       return;

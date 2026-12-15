@@ -253,6 +253,7 @@ export function createIqiyiAdapter({ fetch, timeoutMs = DEFAULT_TIMEOUT_MS, cata
 
   return {
     site: SITE,
+    canonicalize: canonicalizeIqiyiUrl,
     supports(sourceUrl) { return canonicalizeIqiyiUrl(sourceUrl) !== null; },
     supportsCatalog(bookUrl) { return canonicalizeIqiyiBookUrl(bookUrl) !== null; },
     async fetchChapter(sourceUrl) {

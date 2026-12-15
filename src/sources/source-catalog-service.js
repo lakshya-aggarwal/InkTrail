@@ -42,14 +42,15 @@ export function createSourceCatalogService({ database, repositories, catalogAdap
     throw new ValidationError('source identity repository is required');
   }
 
-  async function discoverCatalogSnapshot(input) {
+  // A caller that already fetched the catalog passes it in, so a long chapter list is not downloaded twice.
+  async function discoverCatalogSnapshot(input, prefetched = null) {
     const { novelId, bookUrl } = requireObject(input);
     const normalizedNovelId = requireText(novelId, 'novelId');
     const normalizedBookUrl = requireText(bookUrl, 'bookUrl');
     const novel = repositories.novels.getNovel(normalizedNovelId);
     const adapter = adapterRegistry?.getCatalogAdapter(normalizedBookUrl) ?? catalogAdapter;
     if (!adapter || typeof adapter.fetchCatalog !== 'function') throw new ValidationError('unsupported source book URL');
-    const fetched = await adapter.fetchCatalog(normalizedBookUrl);
+    const fetched = prefetched ?? await adapter.fetchCatalog(normalizedBookUrl);
     const entries = canonicalEntries(fetched.entries);
     const contentSha256 = catalogContentSha256(entries);
 

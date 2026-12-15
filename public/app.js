@@ -63,6 +63,9 @@ const sourceChapterNumber = document.querySelector('#source-chapter-number');
 const importSourceChapter = document.querySelector('#import-source-chapter');
 const sourceChapterImportStatus = document.querySelector('#source-chapter-import-status');
 
+const sourceUpdate = document.querySelector('#source-update');
+const sourceUpdateStatus = document.querySelector('#source-update-status');
+const checkUpdates = document.querySelector('#check-updates');
 const home = document.querySelector('#home');
 const settings = document.querySelector('#settings');
 const settingsTitle = document.querySelector('#settings-title');
@@ -204,6 +207,8 @@ function sourceChapterImportStillSelected(novelId, token) {
 
 function hideWorkspace() {
   settingsPrompt.hidden = true;
+  sourceUpdate.hidden = true;
+  sourceUpdateStatus.textContent = '';
   workspaceToken += 1;
   translationModelRefreshToken += 1;
   stopWorkspacePolling();
@@ -285,13 +290,16 @@ function renderWorkspaceExport(exportItem, novelId) {
   if (available) workspaceExportDownload.href = `/api/v1/novels/${encodeURIComponent(novelId)}/exports/${encodeURIComponent(exportItem.id)}/download`;
 }
 
+const SITE_NAMES = { kujiang: 'Kujiang', iqiyi: 'iQiyi', piaotia: 'Piaotia' };
+const count = (number, noun) => `${number} ${noun}${number === 1 ? '' : 's'}`;
+
 function renderSourceCatalog(catalog, detail, job) {
   if (!catalog) {
     sourceCatalog.hidden = true;
     return;
   }
   sourceCatalog.hidden = false;
-  sourceCatalogStatus.textContent = `${catalog.site === 'iqiyi' ? 'iQiyi' : 'Kujiang'} catalog ready: ${catalog.entryCount} source chapters, ${catalog.importedEntryCount} imported.`;
+  sourceCatalogStatus.textContent = `${SITE_NAMES[catalog.site] ?? catalog.site} catalog ready: ${count(catalog.entryCount, 'source chapter')}, ${catalog.importedEntryCount} imported.`;
   const complete = catalog.importedEntryCount >= catalog.entryCount;
   const importedFromResolution = workspaceResolution?.catalogId === catalog.id;
   importSourceCatalog.hidden = importedFromResolution;
@@ -304,10 +312,11 @@ function renderSourceCatalog(catalog, detail, job) {
   }
   sourceImportJob.hidden = false;
   const entry = detail?.entries.find((item) => item.id === job.currentCatalogEntryId);
-  const attempts = job.attemptCount === 1 ? '1 attempt' : `${job.attemptCount} attempts`;
+  // The attempt count grows with every chapter, so it only means something while a chapter is being retried.
+  const attempts = job.state === 'retrying' ? ` after ${count(job.attemptCount, 'attempt')}` : '';
   const current = entry ? ` Current source chapter ${entry.ordinal}.` : '';
   const reason = job.lastErrorMessage && (job.state === 'retrying' || job.state === 'paused') ? ` ${job.lastErrorMessage}` : '';
-  sourceImportJobStatus.textContent = `Source import is ${job.state} after ${attempts}. ${catalog.importedEntryCount} of ${catalog.entryCount} imported.${current}${reason}`;
+  sourceImportJobStatus.textContent = `Source import is ${job.state}${attempts}. ${catalog.importedEntryCount} of ${catalog.entryCount} imported.${current}${reason}`;
   const controllable = activeStates.has(job.state) || job.state === 'paused';
   sourceImportJobControl.hidden = !controllable;
   if (controllable) sourceImportJobControl.textContent = job.state === 'paused' ? 'Resume source import' : 'Pause source import';
@@ -433,6 +442,7 @@ async function refreshWorkspace(novelId, token = workspaceToken) {
     renderWorkspaceJob(translationJob);
     renderWorkspaceExport(exportItem, novelId);
     renderSourceCatalog(currentCatalog, detail, sourceImport);
+    sourceUpdate.hidden = !currentCatalog;
     if (!currentChapter && currentCatalog?.importedEntryCount > 0) {
       setReaderState(novelId, 1, { replace: true });
       await showChapter(novelId, 1);
@@ -1085,6 +1095,64 @@ novelForm.addEventListener('submit', async (event) => {
     await refreshLibrary();
     await openNovel(novel.id);
   } catch (error) { libraryStatus.textContent = error.message; }
+});
+
+const sentence = (message) => message.charAt(0).toUpperCase() + message.slice(1);
+
+// One box takes any chapter or book link, as the legacy reader did: the server finds or adds the novel and the chapter.
+function linkForm(form, novelId = () => null) {
+  const [url, source] = form.querySelectorAll('input');
+  const sourceRow = form.querySelector('.link-source');
+  const status = form.querySelector('.link-status');
+  const button = form.querySelector('button');
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    if (!url.value.trim()) { url.focus(); return; }
+    const pairing = !sourceRow.hidden && source.value.trim();
+    button.disabled = true;
+    status.textContent = 'Opening. A new book takes a moment while its chapter list loads.';
+    try {
+      const opened = await jsonRequest('/api/v1/links', 'POST', { url: url.value.trim(), ...(pairing ? { sourceUrl: source.value.trim() } : {}), ...(novelId() ? { novelId: novelId() } : {}) });
+      if (opened.needsSource) {
+        sourceRow.hidden = false;
+        status.textContent = `${opened.suggestedTitle} is not on your shelf yet. Paste the Chinese link for this same chapter once, and its other chapters will open directly.`;
+        source.focus();
+        return;
+      }
+      form.reset();
+      sourceRow.hidden = true;
+      status.textContent = opened.importing > 0 ? `Importing ${opened.importing} more chapters in the background.` : '';
+      await refreshLibrary();
+      setReaderState(opened.novelId, opened.chapterNumber);
+      renderLibrary();
+      await showChapter(opened.novelId, opened.chapterNumber, { focus: true });
+    } catch (error) {
+      status.textContent = sentence(error.message);
+    } finally {
+      button.disabled = false;
+    }
+  });
+}
+linkForm(document.querySelector('#link-form'));
+linkForm(document.querySelector('#novel-link-form'), () => readerState()?.novelId);
+
+checkUpdates.addEventListener('click', async () => {
+  const novelId = readerState()?.novelId;
+  if (!novelId) return;
+  const token = workspaceToken;
+  checkUpdates.disabled = true;
+  sourceUpdateStatus.textContent = 'Checking the source for new chapters.';
+  try {
+    const { newChapters, importing, chapterCount } = await request(`/api/v1/novels/${encodeURIComponent(novelId)}/source-updates`, { method: 'POST' });
+    if (!workspaceStillSelected(novelId, token)) return;
+    const found = newChapters > 0 ? `Found ${newChapters} new ${newChapters === 1 ? 'chapter' : 'chapters'}.` : `No new chapters. The source lists ${chapterCount}.`;
+    sourceUpdateStatus.textContent = importing > 0 ? `${found} Importing ${importing} in the background.` : found;
+    await refreshWorkspace(novelId, token);
+  } catch (error) {
+    if (workspaceStillSelected(novelId, token)) sourceUpdateStatus.textContent = sentence(error.message);
+  } finally {
+    checkUpdates.disabled = false;
+  }
 });
 
 library.addEventListener('click', (event) => { const button = event.target.closest('[data-novel-id]'); if (button) openNovel(button.dataset.novelId); });

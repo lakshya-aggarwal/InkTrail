@@ -54,7 +54,8 @@ async function resolveSourceChapter({ adapterRegistry, sourceUrl, chapterNumber 
 
 export function createSourceImportService({ database, repositories, adapterRegistry, clock }) {
   return {
-    async importChapter(input) {
+    // prefetched is a chapter the caller already fetched from this sourceUrl; it is never taken from request input.
+    async importChapter(input, prefetched = null) {
       const { novelId: inputNovelId, sourceUrl: inputSourceUrl, chapterNumber: inputChapterNumber, claim = null } = requireObject(input);
       const novelId = requireText(inputNovelId, 'novelId');
       const sourceUrl = requireText(inputSourceUrl, 'sourceUrl');
@@ -67,7 +68,7 @@ export function createSourceImportService({ database, repositories, adapterRegis
       const resolved = await resolveSourceChapter({ adapterRegistry, sourceUrl, chapterNumber });
 
       const novel = repositories.novels.getNovel(novelId);
-      const sourceChapter = await resolved.adapter.fetchChapter(resolved.sourceUrl);
+      const sourceChapter = prefetched ?? await resolved.adapter.fetchChapter(resolved.sourceUrl);
       const originalText = sourceChapter.paragraphs.join('\n\n');
       const contentSha256 = createHash('sha256').update(originalText).digest('hex');
 

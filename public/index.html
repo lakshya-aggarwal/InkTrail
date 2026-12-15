@@ -12,10 +12,20 @@
       <aside aria-label="Your shelf" id="library">
         <div class="shelf-heading"><p class="eyebrow">InkTrail</p><h2>Your shelf</h2></div>
         <button id="show-home" type="button">Library home</button>
-        <form id="novel-form">
-          <label for="novel-title">Novel title</label>
-          <div class="novel-form-controls"><input id="novel-title" name="title" required type="text"><button type="submit">Create novel</button></div>
+        <form class="link-form" id="link-form" novalidate>
+          <label for="link-form-url">Add or open a novel</label>
+          <div class="link-controls"><input autocomplete="url" id="link-form-url" inputmode="url" placeholder="Paste a chapter or book link" required type="url"><button type="submit">Open</button></div>
+          <div class="link-source" hidden><label for="link-form-source">Chinese chapter link for the same chapter</label><input autocomplete="url" id="link-form-source" inputmode="url" placeholder="Kujiang, iQiyi or Piaotia chapter link" type="url"></div>
+          <p class="link-help">Kujiang, iQiyi, Piaotia or NovelPing. A new book is added to your shelf and opened at that chapter.</p>
+          <p class="link-status" role="status"></p>
         </form>
+        <details id="empty-novel">
+          <summary>Start an empty novel</summary>
+          <form id="novel-form">
+            <label for="novel-title">Novel title</label>
+            <div class="novel-form-controls"><input id="novel-title" name="title" required type="text"><button type="submit">Create novel</button></div>
+          </form>
+        </details>
         <p id="library-status" role="status"></p>
         <ul aria-label="Novels" id="novel-list"></ul>
       </aside>
@@ -88,6 +98,17 @@
           </form>
         </details>
         </section>
+        <section aria-labelledby="novel-sources-title" id="novel-sources">
+          <h2 id="novel-sources-title">Source</h2>
+          <form class="link-form" id="novel-link-form" novalidate>
+            <label for="novel-link-form-url">Source link</label>
+            <div class="link-controls"><input autocomplete="url" id="novel-link-form-url" inputmode="url" placeholder="Paste a chapter or book link" required type="url"><button type="submit">Open</button></div>
+            <div class="link-source" hidden><label for="novel-link-form-source">Chinese chapter link for the same chapter</label><input autocomplete="url" id="novel-link-form-source" inputmode="url" placeholder="Kujiang, iQiyi or Piaotia chapter link" type="url"></div>
+            <p class="link-help">Paste a chapter link from Kujiang, iQiyi, Piaotia or NovelPing to add a source or jump to that chapter.</p>
+            <p class="link-status" role="status"></p>
+          </form>
+          <div hidden id="source-update"><button id="check-updates" type="button">Check for new chapters</button><p id="source-update-status" role="status"></p></div>
+        </section>
         <section aria-label="Translation workspace" hidden id="translation-workspace">
           <div class="workspace-heading"><p class="eyebrow">Workspace</p><h2 id="workspace-title">Continue this novel</h2></div>
           <form id="workspace-form" novalidate>
@@ -106,42 +127,6 @@
             </div>
           </form>
           <p id="translation-model-status" role="status"></p>
-          <form id="source-resolution-form" novalidate>
-            <label for="novelping-chapter-url">NovelPing chapter URL</label>
-            <div class="source-resolution-controls"><input autocomplete="url" id="novelping-chapter-url" inputmode="url" name="novelPingUrl" placeholder="https://novelping.com/book/..." required type="url"><button id="resolve-source" type="submit">Resolve</button></div>
-          </form>
-          <div id="source-resolution">
-            <p id="source-resolution-status" role="status"></p>
-            <button hidden id="import-resolved-source" type="button">Import source chapters</button>
-          </div>
-          <section aria-labelledby="source-identities-title" id="source-identities">
-            <div class="source-identities-heading"><p class="eyebrow">Matching</p><h3 id="source-identities-title">Trusted source identities</h3></div>
-            <p id="source-identities-status" role="status"></p>
-            <ul aria-label="Trusted source identities" id="source-identity-list"></ul>
-            <details id="source-identity-editor">
-              <summary>Add trusted source</summary>
-              <form id="source-identity-form">
-                <label for="source-identity-book-url">Canonical book link</label>
-                <input autocomplete="url" id="source-identity-book-url" inputmode="url" name="bookUrl" placeholder="https://www.kujiang.com/book/..." required type="url">
-                <label for="source-identity-title">Source novel title</label>
-                <input id="source-identity-title" name="novelTitle" required type="text">
-                <label for="source-identity-title-aliases">Source novel title aliases</label>
-                <input id="source-identity-title-aliases" name="novelTitleAliases" placeholder="Comma-separated" type="text">
-                <label for="source-identity-author">Author</label>
-                <input id="source-identity-author" name="author" type="text">
-                <label for="source-identity-author-aliases">Author aliases</label>
-                <input id="source-identity-author-aliases" name="authorAliases" placeholder="Comma-separated" type="text">
-                <label for="source-identity-chapter-aliases">Chapter title aliases</label>
-                <textarea id="source-identity-chapter-aliases" name="chapterTitleAliases" placeholder='{"101":["chapter title"]}' rows="2"></textarea>
-                <button id="add-source-identity" type="submit">Save trusted source</button>
-              </form>
-            </details>
-          </section>
-          <form id="source-catalog-form" novalidate>
-            <label for="source-book-url">Add Chinese source</label>
-            <div class="source-catalog-controls"><input aria-describedby="source-book-url-help" autocomplete="url" id="source-book-url" inputmode="url" name="bookUrl" placeholder="https://wenxue.iqiyi.com/book/detail-18l2h07jzl.html" required type="url"><button id="discover-source-catalog" type="submit">Discover source</button></div>
-            <p id="source-book-url-help">Paste a supported iQiyi or Kujiang book or chapter link. iQiyi chapter links are checked directly; book links discover a catalog.</p>
-          </form>
           <div hidden id="source-catalog">
             <p id="source-catalog-status" role="status"></p>
             <button id="import-source-catalog" type="button">Import source chapters</button>
@@ -159,20 +144,59 @@
             <p id="workspace-export-status" role="status"></p>
             <a hidden id="workspace-export-download">Download EPUB</a>
           </div>
-        </section>
-        <details hidden id="source-chapter-import">
-          <summary>Import a Chinese source chapter</summary>
-          <form id="source-chapter-import-form">
-            <label for="source-chapter-url">Chinese source URL</label>
-            <div class="source-chapter-import-controls">
-              <input aria-describedby="source-chapter-url-help" autocomplete="url" id="source-chapter-url" inputmode="url" name="sourceUrl" placeholder="https://wenxue.iqiyi.com/book/detail-..." required type="url">
-              <input aria-label="Reader chapter number" id="source-chapter-number" min="1" name="chapterNumber" required type="number">
-              <button id="import-source-chapter" type="submit">Import chapter</button>
+          <details id="advanced-sources">
+            <summary>Advanced source tools</summary>
+            <form id="source-resolution-form" novalidate>
+              <label for="novelping-chapter-url">NovelPing chapter URL</label>
+              <div class="source-resolution-controls"><input autocomplete="url" id="novelping-chapter-url" inputmode="url" name="novelPingUrl" placeholder="https://novelping.com/book/..." required type="url"><button id="resolve-source" type="submit">Resolve</button></div>
+            </form>
+            <div id="source-resolution">
+              <p id="source-resolution-status" role="status"></p>
+              <button hidden id="import-resolved-source" type="button">Import source chapters</button>
             </div>
-            <p id="source-chapter-url-help">Paste a supported iQiyi or Kujiang chapter link, or a book link to import the matching source chapter number.</p>
-          </form>
-          <p id="source-chapter-import-status" role="status"></p>
-        </details>
+            <section aria-labelledby="source-identities-title" id="source-identities">
+              <div class="source-identities-heading"><p class="eyebrow">Matching</p><h3 id="source-identities-title">Trusted source identities</h3></div>
+              <p id="source-identities-status" role="status"></p>
+              <ul aria-label="Trusted source identities" id="source-identity-list"></ul>
+              <details id="source-identity-editor">
+                <summary>Add trusted source</summary>
+                <form id="source-identity-form">
+                  <label for="source-identity-book-url">Canonical book link</label>
+                  <input autocomplete="url" id="source-identity-book-url" inputmode="url" name="bookUrl" placeholder="https://www.kujiang.com/book/..." required type="url">
+                  <label for="source-identity-title">Source novel title</label>
+                  <input id="source-identity-title" name="novelTitle" required type="text">
+                  <label for="source-identity-title-aliases">Source novel title aliases</label>
+                  <input id="source-identity-title-aliases" name="novelTitleAliases" placeholder="Comma-separated" type="text">
+                  <label for="source-identity-author">Author</label>
+                  <input id="source-identity-author" name="author" type="text">
+                  <label for="source-identity-author-aliases">Author aliases</label>
+                  <input id="source-identity-author-aliases" name="authorAliases" placeholder="Comma-separated" type="text">
+                  <label for="source-identity-chapter-aliases">Chapter title aliases</label>
+                  <textarea id="source-identity-chapter-aliases" name="chapterTitleAliases" placeholder='{"101":["chapter title"]}' rows="2"></textarea>
+                  <button id="add-source-identity" type="submit">Save trusted source</button>
+                </form>
+              </details>
+            </section>
+            <form id="source-catalog-form" novalidate>
+              <label for="source-book-url">Add Chinese source</label>
+              <div class="source-catalog-controls"><input aria-describedby="source-book-url-help" autocomplete="url" id="source-book-url" inputmode="url" name="bookUrl" placeholder="https://wenxue.iqiyi.com/book/detail-18l2h07jzl.html" required type="url"><button id="discover-source-catalog" type="submit">Discover source</button></div>
+              <p id="source-book-url-help">Paste a supported iQiyi or Kujiang book or chapter link. iQiyi chapter links are checked directly; book links discover a catalog.</p>
+            </form>
+          <details hidden id="source-chapter-import">
+            <summary>Import a Chinese source chapter</summary>
+            <form id="source-chapter-import-form">
+              <label for="source-chapter-url">Chinese source URL</label>
+              <div class="source-chapter-import-controls">
+                <input aria-describedby="source-chapter-url-help" autocomplete="url" id="source-chapter-url" inputmode="url" name="sourceUrl" placeholder="https://wenxue.iqiyi.com/book/detail-..." required type="url">
+                <input aria-label="Reader chapter number" id="source-chapter-number" min="1" name="chapterNumber" required type="number">
+                <button id="import-source-chapter" type="submit">Import chapter</button>
+              </div>
+              <p id="source-chapter-url-help">Paste a supported iQiyi or Kujiang chapter link, or a book link to import the matching source chapter number.</p>
+            </form>
+            <p id="source-chapter-import-status" role="status"></p>
+          </details>
+          </details>
+        </section>
       </section>
       <section aria-labelledby="chapter-title" id="reader">
         <p class="reader-tools"><button id="open-settings" type="button">Novel settings</button></p>

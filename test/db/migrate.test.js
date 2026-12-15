@@ -89,6 +89,8 @@ test('migration creates library and source provenance tables', () => {
     'novel_source_resolutions',
     'novel_sources',
     'novel_tags',
+    'novel_web_chapter_links',
+    'novel_web_links',
     'novels',
     'reading_progress',
     'schema_migrations',
@@ -122,7 +124,7 @@ test('migrations are recorded once and source foreign keys are enforced', () => 
   migrate(database);
   migrate(database);
 
-  assert.equal(database.prepare('select count(*) as count from schema_migrations').get().count, 26);
+  assert.equal(database.prepare('select count(*) as count from schema_migrations').get().count, 27);
   assert.throws(() => database.prepare('insert into chapters (id, novel_id, chapter_number, title, created_at) values (?, ?, ?, ?, ?)').run('chapter-a', 'missing-novel', 1, 'One', '2026-10-11T00:00:00.000Z'));
   assert.throws(() => database.prepare(`
     insert into novel_sources (id, novel_id, site, external_novel_id, source_url, normalized_url, selected_at, created_at)

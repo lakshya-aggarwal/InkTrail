@@ -26,6 +26,9 @@ import { createLibraryService } from './services/library-service.js';
 import { createAdapterRegistry } from './sources/adapter-registry.js';
 import { createKujiangAdapter } from './sources/kujiang-adapter.js';
 import { createIqiyiAdapter } from './sources/iqiyi-adapter.js';
+import { createPiaotiaAdapter } from './sources/piaotia-adapter.js';
+import { createLinkService } from './sources/link-service.js';
+import { createWebLinkRepository } from './sources/web-link-repository.js';
 import { createChapterSearch } from './search/chapter-search.js';
 import { createSourceImportService } from './sources/source-import-service.js';
 import { createSourceIdentityRepository } from './sources/source-identity-repository.js';
@@ -56,7 +59,7 @@ async function serveBrowserAsset(request, response) {
   return true;
 }
 
-export async function createApp({ databasePath, exportRoot = join(dirname(databasePath), 'exports'), fetch = globalThis.fetch, translationProvider = createOllamaTranslationProvider({ fetch }), writeEpubArchive: archiveWriter = writeEpubArchive, runnerOptions = {}, novelPingExtractor = createNovelPingExtractor({ fetch }) }) {
+export async function createApp({ databasePath, exportRoot = join(dirname(databasePath), 'exports'), fetch = globalThis.fetch, translationProvider = createOllamaTranslationProvider({ fetch }), writeEpubArchive: archiveWriter = writeEpubArchive, runnerOptions = {}, piaotiaOptions = {}, novelPingExtractor = createNovelPingExtractor({ fetch }) }) {
   const database = openDatabase({ databasePath });
   try {
     migrate(database);
@@ -80,7 +83,8 @@ export async function createApp({ databasePath, exportRoot = join(dirname(databa
     exports: createExportRepository(database, clock, { served: createServedTextService(database) }),
     catalogs: createSourceCatalogRepository(database, clock),
     resolutions: createSourceResolutionRepository(database, clock),
-    sourceIdentities: createSourceIdentityRepository(database, clock)
+    sourceIdentities: createSourceIdentityRepository(database, clock),
+    webLinks: createWebLinkRepository(database, clock)
   };
   const exports = createExportRoot({ exportRoot });
   try {
@@ -91,7 +95,7 @@ export async function createApp({ databasePath, exportRoot = join(dirname(databa
   }
   const kujiangAdapter = createKujiangAdapter({ fetch });
   const iqiyiAdapter = createIqiyiAdapter({ fetch });
-  const adapterRegistry = createAdapterRegistry([kujiangAdapter, iqiyiAdapter]);
+  const adapterRegistry = createAdapterRegistry([kujiangAdapter, iqiyiAdapter, createPiaotiaAdapter({ fetch, ...piaotiaOptions })]);
   const sourceImportService = createSourceImportService({
     database,
     repositories,
@@ -119,6 +123,7 @@ export async function createApp({ databasePath, exportRoot = join(dirname(databa
     ...runnerOptions
   });
   await runner.start();
+  const jobService = createJobService({ database, library: repositories.library, jobs: repositories.jobs, exports: repositories.exports, runner });
   const chapterSearch = createChapterSearch({ database, served: repositories.served });
   // Works through the index queue in slices small enough to keep requests responsive.
   let indexTimer;
@@ -136,7 +141,8 @@ export async function createApp({ databasePath, exportRoot = join(dirname(databa
     libraryService: createLibraryService(repositories, sourceImportService),
     translationService,
     feedbackVerificationService: createFeedbackVerificationService({ database, repositories }),
-    jobService: createJobService({ database, library: repositories.library, jobs: repositories.jobs, exports: repositories.exports, runner }),
+    jobService,
+    linkService: createLinkService({ repositories, adapterRegistry, sourceCatalogService, sourceImportService, jobService }),
     sourceCatalogService,
     sourceResolutionService,
     chapterSearch,

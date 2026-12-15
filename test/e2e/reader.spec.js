@@ -132,10 +132,28 @@ async function installWorkspaceActionSettlementObserver(page) {
   });
 }
 
+// Resolution, trusted identities and manual catalogs sit under a closed "Advanced source tools" section.
+async function showAdvancedSources(page) {
+  const tools = page.locator('#advanced-sources');
+  if (await tools.getAttribute('open') === null) await tools.locator(':scope > summary').click();
+}
+
+async function gotoSettings(page, url) {
+  await page.goto(url);
+  await showAdvancedSources(page);
+}
+
 // Picking a novel from the shelf opens its reader; its settings are one click further.
 async function openNovelSettings(page, novelId) {
   await page.locator(`#library [data-novel-id="${novelId}"]`).click();
   await page.locator('#open-settings').click();
+  await showAdvancedSources(page);
+}
+
+async function createEmptyNovel(page, title) {
+  await page.getByText('Start an empty novel', { exact: true }).click();
+  await page.getByLabel('Novel title', { exact: true }).fill(title);
+  await page.getByRole('button', { name: 'Create novel' }).click();
 }
 
 async function switchToFreshSourceWorkspace(page, { targetNovelId }) {
@@ -261,8 +279,7 @@ async function readProgress(request, novelId) {
 test('library creates and displays a novel', async ({ page }) => {
   await page.goto('/');
 
-  await page.getByLabel('Novel title', { exact: true }).fill('A new shelf entry');
-  await page.getByRole('button', { name: 'Create novel' }).click();
+  await createEmptyNovel(page, 'A new shelf entry');
 
   await expect(page.getByRole('button', { name: 'A new shelf entry' }).last()).toBeVisible();
 });
@@ -289,6 +306,7 @@ test('arrow keys do not navigate while the novel title input has focus', async (
   await page.goto(`/?novel=${novelId}&chapter=1`);
   const initialUrl = page.url();
 
+  await page.getByText('Start an empty novel', { exact: true }).click();
   await page.getByLabel('Novel title', { exact: true }).focus();
   await page.keyboard.press('ArrowRight');
 
@@ -306,8 +324,7 @@ test('reader retains Chinese text and explains when English is unavailable', asy
 
 test('reader imports a direct Chinese source chapter into an empty novel', async ({ page }, testInfo) => {
   await page.goto('/');
-  await page.getByLabel('Novel title', { exact: true }).fill(`Direct source reader ${testInfo.project.name}`);
-  await page.getByRole('button', { name: 'Create novel' }).click();
+  await createEmptyNovel(page, `Direct source reader ${testInfo.project.name}`);
   await expect(page).toHaveURL(/\?novel=[^&]+&chapter=1$/);
   await page.reload();
   const novelId = new URL(page.url()).searchParams.get('novel');
@@ -316,6 +333,7 @@ test('reader imports a direct Chinese source chapter into an empty novel', async
   await expect(page.locator('#reader-status')).toHaveText('');
   await expect(page.locator('#translation-workspace')).toBeHidden();
   await page.getByRole('button', { name: 'Novel settings' }).click();
+  await showAdvancedSources(page);
   await expect(page).toHaveURL(/\?novel=[^&]+&chapter=1&view=settings$/);
   await expect(page.locator('#source-chapter-import')).toHaveAttribute('open', '');
   await page.getByLabel('Chinese source URL').fill(fixtureChapterUrl(testInfo, 17));
@@ -331,6 +349,8 @@ test('reader imports a direct Chinese source chapter into an empty novel', async
   await expect.poll(async () => readProgress(page.request, novelId)).toBe(1);
 
   await page.getByRole('button', { name: 'Novel settings' }).click();
+
+  await showAdvancedSources(page);
   await expect(page.getByLabel('Reader chapter number')).toHaveValue('2');
   await page.getByText('Import a Chinese source chapter', { exact: true }).click();
   await page.getByLabel('Chinese source URL').fill(fixtureNextChapterUrl(testInfo, 17));
@@ -345,14 +365,14 @@ test('reader imports a direct Chinese source chapter into an empty novel', async
   await page.getByRole('button', { name: 'Previous chapter' }).first().click();
   await expect(page).toHaveURL(/\?novel=[^&]+&chapter=1$/);
   await page.getByRole('button', { name: 'Novel settings' }).click();
+  await showAdvancedSources(page);
   await expect(page.getByLabel('Reader chapter number')).toHaveValue('');
   await page.screenshot({ path: testInfo.outputPath('direct-source-import.png'), fullPage: true });
 });
 
 test('reader resolves a NovelPing source before its first Chinese chapter exists', async ({ page }, testInfo) => {
   await page.goto('/');
-  await page.getByLabel('Novel title', { exact: true }).fill(`NovelPing setup ${testInfo.project.name}`);
-  await page.getByRole('button', { name: 'Create novel' }).click();
+  await createEmptyNovel(page, `NovelPing setup ${testInfo.project.name}`);
   await expect(page).toHaveURL(/\?novel=[^&]+&chapter=1$/);
   const novelId = new URL(page.url()).searchParams.get('novel');
   const attemptId = 'blank-novel-resolution';
@@ -373,6 +393,7 @@ test('reader resolves a NovelPing source before its first Chinese chapter exists
 
   await expect(page.getByRole('heading', { name: 'No chapters yet' })).toBeVisible();
   await page.getByRole('button', { name: 'Novel settings' }).click();
+  await showAdvancedSources(page);
   await expect(page.getByLabel('NovelPing chapter URL')).toBeVisible();
   const resolution = page.waitForResponse((response) => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/source-resolutions'));
   await page.getByLabel('NovelPing chapter URL').fill('https://novelping.com/book/fixture-source/chapter-1');
@@ -392,7 +413,7 @@ test('stale direct source import does not navigate a newer workspace', async ({ 
     title: 'Stale direct source import'
   });
   await installWorkspaceActionSettlementObserver(page);
-  await page.goto(`/?novel=${sourceNovelId}&chapter=1&view=settings`);
+  await gotoSettings(page, `/?novel=${sourceNovelId}&chapter=1&view=settings`);
   const held = await holdWorkspaceAction(
     page,
     (request) => request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/source-chapters')
@@ -487,7 +508,7 @@ test('reader keeps feedback errors visible and focused', async ({ page }, testIn
 
 test('workspace queues the selected local Ollama model and retains durable status after reload', async ({ page }, testInfo) => {
   const novelId = await seedSourcedChapters(page.request, { sourceUrls: [fixtureChapterUrl(testInfo, 11)] });
-  await page.goto(`/?novel=${novelId}&chapter=1&view=settings`);
+  await gotoSettings(page, `/?novel=${novelId}&chapter=1&view=settings`);
 
   await expect(page.locator('#translation-workspace')).toBeVisible();
   await expect(page.getByLabel('From', { exact: true })).toHaveValue('1');
@@ -519,7 +540,7 @@ test('local chapters keep source resolution available and stop source-work polli
   });
   expect(local.ok(), await local.text()).toBeTruthy();
 
-  await page.goto(`/?novel=${novelBody.id}&chapter=1&view=settings`);
+  await gotoSettings(page, `/?novel=${novelBody.id}&chapter=1&view=settings`);
   await expect(page.locator('#translation-workspace')).toBeVisible();
   await page.getByRole('button', { name: 'Queue translation' }).click();
   await expect(page.getByRole('button', { name: 'Pause translation' })).toBeVisible();
@@ -539,6 +560,8 @@ test('local chapters keep source resolution available and stop source-work polli
   expect(workspaceRequests).toEqual([]);
 
   await page.getByRole('button', { name: 'Novel settings' }).click();
+
+  await showAdvancedSources(page);
   await expect(page.locator('#translation-workspace')).toBeVisible();
   await expect(page.getByLabel('NovelPing chapter URL')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Queue translation' })).toBeHidden();
@@ -549,7 +572,7 @@ test('reader resolves a NovelPing source and starts its catalog import', async (
   const novelId = await seedNovelWithChapters(page.request, { chapterNumbers: [1], title: 'Resolution reader novel' });
   const sourceId = testInfo.project.name === 'desktop-chromium' ? 101 : 201;
   await seedResolutionIdentity(page.request, novelId, sourceId);
-  await page.goto(`/?novel=${novelId}&chapter=1&view=settings`);
+  await gotoSettings(page, `/?novel=${novelId}&chapter=1&view=settings`);
 
   const resolution = page.waitForResponse((response) => response.request().method() === 'POST' && new URL(response.url()).pathname.endsWith('/source-resolutions'));
   await page.getByLabel('NovelPing chapter URL').fill(acceptedNovelPingUrl(testInfo, 1));
@@ -571,7 +594,7 @@ test('reader resolves a NovelPing source and starts its catalog import', async (
 
 test('reader keeps unresolved and retryable NovelPing checks concise and safe', async ({ page }) => {
   const novelId = await seedNovelWithChapters(page.request, { chapterNumbers: [1], title: 'Safe resolution reader novel' });
-  await page.goto(`/?novel=${novelId}&chapter=1&view=settings`);
+  await gotoSettings(page, `/?novel=${novelId}&chapter=1&view=settings`);
 
   await page.getByLabel('NovelPing chapter URL').fill(novelPingFixtureUrls.unresolved);
   await page.getByRole('button', { name: 'Resolve', exact: true }).click();
@@ -591,7 +614,7 @@ test('reader creates, lists, validates, and removes trusted source identities', 
   const bookId = testInfo.project.name === 'desktop-chromium' ? 301 : 401;
   const invalidBookId = bookId + 1;
   const bookUrl = `https://www.kujiang.com/book/${bookId}`;
-  await page.goto(`/?novel=${novelId}&chapter=1&view=settings`);
+  await gotoSettings(page, `/?novel=${novelId}&chapter=1&view=settings`);
   await openSourceIdentityEditor(page);
 
   await page.getByLabel('Canonical book link').fill(bookUrl);
@@ -657,7 +680,7 @@ test('reader applies trusted source identity browser validation before sending',
   };
   page.on('request', observeIdentityRequest);
   try {
-    await page.goto(`/?novel=${novelId}&chapter=1&view=settings`);
+    await gotoSettings(page, `/?novel=${novelId}&chapter=1&view=settings`);
     await openSourceIdentityEditor(page);
     await page.getByRole('button', { name: 'Save trusted source' }).click();
     await expect(page.getByLabel('Canonical book link')).toBeFocused();
@@ -682,7 +705,7 @@ test('stale source identity refresh cannot overwrite a newer list', async ({ pag
     (request) => request.method() === 'GET' && new URL(request.url()).pathname === `/api/v1/novels/${novelId}/source-identities`
   );
   try {
-    await page.goto(`/?novel=${novelId}&chapter=1&view=settings`);
+    await gotoSettings(page, `/?novel=${novelId}&chapter=1&view=settings`);
     expect((await held.arrived).status).toBe(200);
     await openSourceIdentityEditor(page);
     await page.getByLabel('Canonical book link').fill(bookUrl);
@@ -705,7 +728,7 @@ for (const action of ['create', 'remove']) {
     const sourceId = testInfo.project.name === 'desktop-chromium' ? 303 : 403;
     if (action === 'remove') await seedResolutionIdentity(page.request, sourceNovelId, sourceId);
     await installWorkspaceActionSettlementObserver(page);
-    await page.goto(`/?novel=${sourceNovelId}&chapter=1&view=settings`);
+    await gotoSettings(page, `/?novel=${sourceNovelId}&chapter=1&view=settings`);
     if (action === 'create') await openSourceIdentityEditor(page);
     if (action === 'remove') await expect(page.getByRole('button', { name: /Remove trusted source identity/ })).toBeVisible();
     const held = await holdWorkspaceAction(
@@ -745,7 +768,7 @@ for (const [name, errorMessage] of [
     const sourceNovelId = await seedNovelWithChapters(page.request, { chapterNumbers: [1], title: `Stale resolution ${name} source` });
     const targetNovelId = await seedNovelWithChapters(page.request, { chapterNumbers: [1], title: `Stale resolution ${name} target` });
     await installWorkspaceActionSettlementObserver(page);
-    await page.goto(`/?novel=${sourceNovelId}&chapter=1&view=settings`);
+    await gotoSettings(page, `/?novel=${sourceNovelId}&chapter=1&view=settings`);
     const held = await holdWorkspaceAction(
       page,
       (request) => request.method() === 'POST' && new URL(request.url()).pathname.endsWith('/source-resolutions'),
@@ -794,7 +817,7 @@ test('stale resolved-source import cannot update a newer workspace', async ({ pa
     await importReleased;
     await route.fulfill({ status: 201, contentType: 'application/json', body: JSON.stringify({ id: 'fixture-job' }) });
   });
-  await page.goto(`/?novel=${sourceNovelId}&chapter=1&view=settings`);
+  await gotoSettings(page, `/?novel=${sourceNovelId}&chapter=1&view=settings`);
   await expect(page.getByRole('button', { name: 'Import source chapters' })).toBeVisible();
 
   await page.getByRole('button', { name: 'Import source chapters' }).click();
@@ -822,7 +845,7 @@ test('stale source-resolution list refresh cannot update a newer workspace', asy
     (request) => request.method() === 'GET' && new URL(request.url()).pathname.endsWith('/source-resolutions')
   );
 
-  await page.goto(`/?novel=${sourceNovelId}&chapter=1&view=settings`);
+  await gotoSettings(page, `/?novel=${sourceNovelId}&chapter=1&view=settings`);
   expect((await held.arrived).status).toBe(200);
   await openNovelSettings(page, targetNovelId);
   await expect(page).toHaveURL(new RegExp(`\\?novel=${targetNovelId}&chapter=1&view=settings$`));
@@ -838,7 +861,7 @@ test('stale source-resolution list refresh cannot update a newer workspace', asy
 
 test('workspace submits a huge chapter range without expanding it in the browser', async ({ page }, testInfo) => {
   const novelId = await seedSourcedChapters(page.request, { sourceUrls: [fixtureChapterUrl(testInfo, 16)] });
-  await page.goto(`/?novel=${novelId}&chapter=1&view=settings`);
+  await gotoSettings(page, `/?novel=${novelId}&chapter=1&view=settings`);
   await page.getByLabel('From', { exact: true }).fill('1');
   await page.getByLabel('To', { exact: true }).fill('100000000');
 
@@ -861,7 +884,7 @@ test('workspace pauses and resumes a durable translation', async ({ page }, test
     title: 'Paused workspace novel',
     sourceUrls: [fixtureControlChapterUrl(testInfo, 13, 8)]
   });
-  await page.goto(`/?novel=${novelId}&chapter=1&view=settings`);
+  await gotoSettings(page, `/?novel=${novelId}&chapter=1&view=settings`);
 
   await page.getByRole('button', { name: 'Queue translation' }).click();
   await expect(page.getByRole('button', { name: 'Pause translation' })).toBeVisible();
@@ -879,7 +902,7 @@ test('workspace reports the fourth retry failure as paused', async ({ page }, te
     title: 'Unavailable workspace novel',
     sourceUrls: [fixtureControlChapterUrl(testInfo, 14, 9)]
   });
-  await page.goto(`/?novel=${novelId}&chapter=1&view=settings`);
+  await gotoSettings(page, `/?novel=${novelId}&chapter=1&view=settings`);
 
   await page.getByRole('button', { name: 'Queue translation' }).click();
   await expect(page.locator('#workspace-job-status')).toHaveText('Translation is paused after 4 attempts.', { timeout: 10_000 });
@@ -893,7 +916,7 @@ test('workspace downloads an available EPUB while another chapter translates', a
   });
   const directTranslation = await page.request.post(`/api/v1/novels/${novelId}/chapters/1/translations`);
   expect(directTranslation.ok(), await directTranslation.text()).toBeTruthy();
-  await page.goto(`/?novel=${novelId}&chapter=1&view=settings`);
+  await gotoSettings(page, `/?novel=${novelId}&chapter=1&view=settings`);
 
   await page.getByLabel('From', { exact: true }).fill('2');
   await page.getByLabel('To', { exact: true }).fill('2');
@@ -927,7 +950,7 @@ test('workspace discovers and controls a source catalog without interrupting rea
     data: { chapterNumber: 11, title: 'Navigation remains available', originalText: 'Local reader text' }
   });
   expect(local.ok(), await local.text()).toBeTruthy();
-  await page.goto(`/?novel=${novelBody.id}&chapter=10&view=settings`);
+  await gotoSettings(page, `/?novel=${novelBody.id}&chapter=10&view=settings`);
 
   await expect(page.getByLabel('Add Chinese source')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Import source chapters' })).toBeHidden();
@@ -940,14 +963,14 @@ test('workspace discovers and controls a source catalog without interrupting rea
   expect(discoveryRequest.status()).toBe(201);
   expect(discoveryRequest.request().postDataJSON()).toEqual({ bookUrl: `https://www.kujiang.com/book/${bookId}` });
   await expect(page.getByLabel('Add Chinese source')).toHaveValue(`https://www.kujiang.com/book/${bookId}`);
-  await expect(page.locator('#source-catalog-status')).toHaveText('Kujiang catalog ready: 1 source chapters, 0 imported.');
+  await expect(page.locator('#source-catalog-status')).toHaveText('Kujiang catalog ready: 1 source chapter, 0 imported.');
   await expect(page.locator('#workspace-status')).toHaveText('Source catalog saved. Import starts only when you choose it.');
   await expect(page.request.get(`/api/v1/jobs?novelId=${novelBody.id}`).then((response) => response.json())).resolves.toEqual({ items: [] });
 
   const created = page.waitForRequest((request) => request.method() === 'POST' && new URL(request.url()).pathname === '/api/v1/jobs');
   await page.getByRole('button', { name: 'Import source chapters' }).click();
   expect((await created).postDataJSON()).toMatchObject({ novelId: novelBody.id, type: 'source_import_catalog' });
-  await expect(page.locator('#source-import-job-status')).toContainText('Source import is running after 1 attempt. 0 of 1 imported. Current source chapter 1.');
+  await expect(page.locator('#source-import-job-status')).toContainText('Source import is running. 0 of 1 imported. Current source chapter 1.');
   await expect(page.getByRole('button', { name: 'Pause source import' })).toBeVisible();
 
   await page.getByRole('button', { name: 'Pause source import' }).click();
@@ -963,6 +986,7 @@ test('workspace discovers and controls a source catalog without interrupting rea
   await expect(page).toHaveURL(new RegExp(`\\?novel=${novelBody.id}&chapter=11$`));
   await expect(page.locator('#translation-workspace')).toBeHidden();
   await page.getByRole('button', { name: 'Novel settings' }).click();
+  await showAdvancedSources(page);
   await expect(page.locator('#translation-workspace')).toBeVisible();
   await expect(page.getByLabel('NovelPing chapter URL')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Queue translation' })).toBeHidden();
@@ -971,7 +995,7 @@ test('workspace discovers and controls a source catalog without interrupting rea
 test('workspace reuses its verified iQiyi chapter without downloading its catalog', async ({ page }, testInfo) => {
   const sourceUrl = fixtureIqiyiChapterUrl(testInfo);
   const novelId = await seedSourcedNovel(page.request, { title: 'iQiyi direct verification', sourceUrl });
-  await page.goto(`/?novel=${novelId}&chapter=1&view=settings`);
+  await gotoSettings(page, `/?novel=${novelId}&chapter=1&view=settings`);
 
   await page.getByLabel('Add Chinese source').fill(sourceUrl);
   await page.getByRole('button', { name: 'Discover source' }).click();
@@ -991,7 +1015,7 @@ for (const [name, sourceBookPrefix, errorMessage] of [
       title: `Stale source discovery ${name}`
     });
     await installWorkspaceActionSettlementObserver(page);
-    await page.goto(`/?novel=${sourceNovelId}&chapter=1&view=settings`);
+    await gotoSettings(page, `/?novel=${sourceNovelId}&chapter=1&view=settings`);
     await expect(page.getByLabel('Add Chinese source')).toBeVisible();
     const held = await holdWorkspaceAction(
       page,
@@ -1019,7 +1043,7 @@ for (const [name, errorMessage] of [
     });
     await installWorkspaceActionSettlementObserver(page);
     await discoverSourceCatalog(page.request, sourceNovelId, sourceBookId);
-    await page.goto(`/?novel=${sourceNovelId}&chapter=1&view=settings`);
+    await gotoSettings(page, `/?novel=${sourceNovelId}&chapter=1&view=settings`);
     await expect(page.getByRole('button', { name: 'Import source chapters' })).toBeVisible();
     const held = await holdWorkspaceAction(
       page,
@@ -1052,7 +1076,7 @@ for (const action of ['pause', 'resume']) {
         const paused = await page.request.post(`/api/v1/jobs/${job.id}/pause?novelId=${sourceNovelId}`);
         expect(paused.ok(), await paused.text()).toBeTruthy();
       }
-      await page.goto(`/?novel=${sourceNovelId}&chapter=1&view=settings`);
+      await gotoSettings(page, `/?novel=${sourceNovelId}&chapter=1&view=settings`);
       const controlName = action === 'pause' ? 'Pause source import' : 'Resume source import';
       await expect(page.getByRole('button', { name: controlName })).toBeVisible();
       const held = await holdWorkspaceAction(

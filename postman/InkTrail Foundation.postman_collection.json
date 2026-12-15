@@ -19,6 +19,8 @@
     { "key": "fixtureSourceBookUrl", "value": "https://www.kujiang.com/book/9", "description": "Canonical Kujiang book identity served from test/fixtures/kujiang/catalog.html by the local fixture server." },
     { "key": "fixtureNovelPingUrl", "value": "https://novelping.com/book/return-of-the-war-god/chapter-2-lamp-fire", "description": "Canonical NovelPing fixture identity served from test/fixtures/novelping/chapter-2.html by the local fixture server." },
     { "key": "fixtureSourceFetchFailureUrl", "value": "https://www.kujiang.com/book/9/906597", "description": "Canonical Kujiang identity that the local fixture server deterministically fails." },
+    { "key": "fixturePiaotiaChapterUrl", "value": "https://www.piaotia.com/html/1/1261/102.html", "description": "Piaotia chapter served from test/fixtures/piaotia by the local fixture server; any book id under /html/1/ serves the same GBK book." },
+    { "key": "linkedNovelId", "value": "", "description": "Set by Open pasted link." },
     { "key": "unsupportedSourceUrl", "value": "https://example.test/chapter" }
   ],
   "item": [
@@ -58,6 +60,28 @@
         "body": { "mode": "raw", "raw": "{\n  \"chapterNumber\": 1,\n  \"title\": \"Arrival\",\n  \"originalText\": \"Original Chinese\"\n}" },
         "url": "{{baseUrl}}/api/v1/novels/{{novelId}}/chapters"
       }
+    },
+    {
+      "name": "Open pasted link",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "content-type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"url\": \"{{fixturePiaotiaChapterUrl}}\"\n}" },
+        "url": "{{baseUrl}}/api/v1/links"
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('adds or reopens the novel at the pasted chapter', () => pm.expect([200, 201]).to.include(pm.response.code));",
+        "pm.test('opens Piaotia chapter 102 as reader chapter 2', () => pm.expect(pm.response.json().chapterNumber).to.equal(2));",
+        "pm.collectionVariables.set('linkedNovelId', pm.response.json().novelId);"
+      ] } }]
+    },
+    {
+      "name": "Check for new chapters",
+      "request": { "method": "POST", "url": "{{baseUrl}}/api/v1/novels/{{linkedNovelId}}/source-updates" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('reports the source chapter list', () => pm.expect(pm.response.code).to.equal(200));",
+        "pm.test('the unchanged fixture list has no new chapters', () => pm.expect(pm.response.json()).to.include({ newChapters: 0, chapterCount: 5 }));"
+      ] } }]
     },
     {
       "name": "Discover source catalog",

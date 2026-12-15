@@ -286,6 +286,22 @@ export function createJobRepository(database, clock) {
     order by entries.ordinal
     limit 1
   `);
+  // A catalog entry takes its number from the nearest earlier entry that is already a chapter, so a source whose
+  // positions drifted from the reader's numbering (legacy imports past the catalog) continues where the novel is.
+  const chapterNumberForEntry = database.prepare(`
+    select coalesce((
+      select chapters.chapter_number + (? - earlier.ordinal)
+      from source_catalog_entries as earlier
+      join source_catalogs as catalogs on catalogs.id = earlier.catalog_id
+      join chapter_sources on chapter_sources.novel_id = earlier.novel_id
+        and chapter_sources.novel_source_id = catalogs.novel_source_id
+        and chapter_sources.normalized_url = earlier.normalized_url
+      join chapters on chapters.id = chapter_sources.chapter_id
+      where earlier.catalog_id = ? and earlier.ordinal < ?
+      order by earlier.ordinal desc
+      limit 1
+    ), ?) as chapter_number
+  `);
   const catalogEntryMapping = database.prepare(`
     select chapter_sources.chapter_id
     from source_catalog_entries as entries
@@ -490,11 +506,16 @@ export function createJobRepository(database, clock) {
         catalogId: entry.catalog_id,
         novelId: entry.novel_id,
         ordinal: entry.ordinal,
+        chapterNumber: chapterNumberForEntry.get(entry.ordinal, entry.catalog_id, entry.ordinal, entry.ordinal).chapter_number,
         externalChapterId: entry.external_chapter_id,
         sourceUrl: entry.source_url,
         normalizedUrl: entry.normalized_url,
         sourceTitle: entry.source_title
       } : null;
+    },
+
+    chapterNumberForCatalogEntry({ catalogId, ordinal }) {
+      return chapterNumberForEntry.get(ordinal, requireId(catalogId, 'catalogId'), ordinal, ordinal).chapter_number;
     },
 
     markSourceImportCatalogEntryCompleted(input) {

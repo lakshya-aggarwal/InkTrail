@@ -111,7 +111,7 @@ export function createTranslationJobRunner({ jobs, translationService, sourceImp
             const imported = await sourceImportService.importChapter({
               novelId: job.novelId,
               sourceUrl: entry.sourceUrl,
-              chapterNumber: entry.ordinal,
+              chapterNumber: entry.chapterNumber,
               claim: { jobId: job.id, claimToken: job.claimToken, catalogEntryId: entry.id }
             });
             const settled = jobs.completeSourceImportAttempt({

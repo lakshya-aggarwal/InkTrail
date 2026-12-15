@@ -28,6 +28,13 @@ async function fixtureFetch(url) {
     });
   }
   if (value === retryNovelPingUrl) throw new Error('fixture NovelPing fetch failure');
+  // Any Piaotia book under /html/1/ serves the same GBK fixture book, so each test can use its own book id.
+  const piaotia = /^https:\/\/www\.piaotia\.com\/html\/1\/\d+\/(\d+\.html|index\.html)?$/.exec(value);
+  if (piaotia) {
+    return new Response(await readFile(new URL(`../test/fixtures/piaotia/${piaotia[1] ?? 'index.html'}`, import.meta.url)), {
+      headers: { 'content-type': 'text/html' }
+    });
+  }
   if (/^https:\/\/wenxue\.iqiyi\.com\/book\/reader-fixture(?:desktop|mobile)-chapter(?:desktop|mobile)\.html$/.test(value)) {
     return new Response('<strong class="reader-chapter-tit">第1章 丹帝记忆</strong><div class="reader-article"><p>第一段中文故事。</p><p>第二段中文故事。</p></div>', {
       headers: { 'content-type': 'text/html; charset=utf-8' }
@@ -121,7 +128,9 @@ const app = await createApp({
   databasePath: join(mkdtempSync(join(tmpdir(), 'inktrail-source-fixture-')), 'inktrail.sqlite'),
   fetch: fixtureFetch,
   translationProvider: fixtureTranslationProvider,
-  runnerOptions: { retryDelayMs: 5 }
+  runnerOptions: { retryDelayMs: 5 },
+  // Saved fixture pages need no polite spacing; it would hold the shared job runner for seconds.
+  piaotiaOptions: { minIntervalMs: 0 }
 });
 const port = Number(process.env.PORT ?? 4278);
 app.server.listen(port, '127.0.0.1');

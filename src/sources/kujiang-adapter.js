@@ -671,6 +671,7 @@ export function createKujiangAdapter({
 
   return {
     site: SITE,
+    canonicalize: canonicalizeKujiangUrl,
     supports(sourceUrl) {
       return canonicalizeKujiangUrl(sourceUrl) !== null;
     },

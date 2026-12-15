@@ -175,6 +175,103 @@ paths:
           $ref: '#/components/responses/SourceFetchFailed'
         '500':
           $ref: '#/components/responses/InternalError'
+  /api/v1/links:
+    post:
+      operationId: openLink
+      summary: Open a pasted chapter or book link, adding the novel and its source when it is new
+      description: >-
+        A Kujiang, iQiyi or Piaotia chapter or book link opens its novel at that chapter. A new book creates the novel,
+        saves its chapter list, imports the chapter now and queues the rest. A NovelPing chapter link is matched by
+        chapter number; the first one for an unknown NovelPing book returns needsSource and is repeated with sourceUrl,
+        the Chinese link for the same chapter.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [url]
+              properties:
+                url:
+                  type: string
+                  format: uri
+                sourceUrl:
+                  type: string
+                  format: uri
+                  description: Chinese chapter link for the same chapter as a NovelPing url.
+                novelId:
+                  type: string
+                  format: uuid
+                  description: Attach the link to this novel instead of finding or creating one.
+            example:
+              url: https://www.piaotia.com/html/1/1261/102.html
+      responses:
+        '200':
+          description: Opened an existing novel, or a NovelPing book needs its Chinese link
+          content:
+            application/json:
+              schema:
+                oneOf:
+                  - $ref: '#/components/schemas/OpenedLink'
+                  - type: object
+                    required: [needsSource, bookUrl, suggestedTitle]
+                    properties:
+                      needsSource:
+                        type: boolean
+                        enum: [true]
+                      bookUrl:
+                        type: string
+                        format: uri
+                      suggestedTitle:
+                        type: string
+        '201':
+          description: A new novel was created and opened
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/OpenedLink'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '502':
+          $ref: '#/components/responses/SourceFetchFailed'
+  /api/v1/novels/{novelId}/source-updates:
+    parameters:
+      - $ref: '#/components/parameters/NovelId'
+    post:
+      operationId: checkForNewChapters
+      summary: Fetch the novel's source chapter list again and import chapters it does not have
+      responses:
+        '200':
+          description: Chapter list checked
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [newChapters, importing, chapterCount]
+                properties:
+                  newChapters:
+                    type: integer
+                    minimum: 0
+                    description: Chapters the source lists that the previous chapter list did not.
+                  importing:
+                    type: integer
+                    minimum: 0
+                    description: Listed chapters the novel does not have yet, queued for import.
+                  chapterCount:
+                    type: integer
+                    minimum: 0
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/Conflict'
+        '502':
+          $ref: '#/components/responses/SourceFetchFailed'
   /api/v1/novels/{novelId}/source-catalogs:
     parameters:
       - $ref: '#/components/parameters/NovelId'
@@ -1321,6 +1418,22 @@ components:
           format: uri
           description: Supported HTTPS source book URL. iQiyi detail, catalog, and reader links canonicalize to its detail URL.
           example: https://www.kujiang.com/book/9
+    OpenedLink:
+      type: object
+      required: [novelId, chapterNumber, created, importing]
+      properties:
+        novelId:
+          type: string
+          format: uuid
+        chapterNumber:
+          type: integer
+          minimum: 1
+        created:
+          type: boolean
+        importing:
+          type: integer
+          minimum: 0
+          description: Chapters queued for background import.
     SourceCatalog:
       type: object
       required: [id, site, canonicalBookUrl, entryCount, importedEntryCount, createdAt]
@@ -1330,7 +1443,7 @@ components:
           format: uuid
         site:
           type: string
-          enum: [kujiang, iqiyi]
+          enum: [kujiang, iqiyi, piaotia]
         canonicalBookUrl:
           type: string
           format: uri
