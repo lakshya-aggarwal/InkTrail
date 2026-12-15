@@ -1,5 +1,6 @@
 import { splitParagraphs } from '../corrections/served-text.js';
 import { ValidationError } from '../domain/errors.js';
+import { MAX_WARNINGS, checkConsistency } from '../translation/consistency-check.js';
 
 export function createLibraryService(repositories, sourceImportService) {
   function withReadingProgress(novel) {
@@ -11,7 +12,19 @@ export function createLibraryService(repositories, sourceImportService) {
   }
 
   function getReaderChapter(novelId, chapterNumber) {
-    return { ...readChapter(novelId, chapterNumber), ...repositories.library?.getLanguage(novelId) };
+    const chapter = readChapter(novelId, chapterNumber);
+    return { ...chapter, warnings: warningsFor(novelId, chapter), ...repositories.library?.getLanguage(novelId) };
+  }
+
+  // Checks on the text as served, then what the translator flagged when it saved this revision. Chinese left in a
+  // paragraph is re-checked on the served text, so the saved leak finding would only repeat it.
+  function warningsFor(novelId, chapter) {
+    if (!chapter.sourceParagraphs) return [];
+    const terms = repositories.memory?.listVerifiedMemoryEntries(novelId) ?? [];
+    const saved = (repositories.findings?.listQualityFindings({ novelId, translationRevisionId: chapter.translationRevisionId }) ?? [])
+      .filter(({ kind }) => kind !== 'chinese_leakage')
+      .map(({ details }) => `${details[0].toUpperCase()}${details.slice(1)}.`);
+    return [...checkConsistency({ paragraphs: chapter.paragraphs, sourceParagraphs: chapter.sourceParagraphs, terms }), ...saved].slice(0, MAX_WARNINGS);
   }
 
   function readChapter(novelId, chapterNumber) {
@@ -24,6 +37,7 @@ export function createLibraryService(repositories, sourceImportService) {
       ...chapter,
       translatedText: served.translatedText,
       paragraphs: served.paragraphs,
+      sourceParagraphs: served.sourceParagraphs,
       ...(served.translatedTitle ? { translatedTitle: served.translatedTitle } : {})
     };
   }

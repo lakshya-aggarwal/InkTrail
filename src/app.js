@@ -4,7 +4,6 @@ import { basename, dirname, join } from 'node:path';
 import { createChapterRepository } from './chapters/chapter-repository.js';
 import { openDatabase } from './db/database.js';
 import { migrate } from './db/migrate.js';
-import { createFeedbackRepository } from './feedback/feedback-repository.js';
 import { createFeedbackVerificationService } from './feedback/feedback-verification-service.js';
 import { createEpubBuilder, writeEpubArchive } from './epub/epub-builder.js';
 import { createExportRepository } from './epub/export-repository.js';
@@ -49,6 +48,7 @@ import { createTranslationService } from './translation/translation-service.js';
 const browserAssets = new Map([
   ['/', { path: new URL('../public/index.html', import.meta.url), type: 'text/html; charset=utf-8' }],
   ['/app.js', { path: new URL('../public/app.js', import.meta.url), type: 'text/javascript; charset=utf-8' }],
+  ['/reading.js', { path: new URL('../public/reading.js', import.meta.url), type: 'text/javascript; charset=utf-8' }],
   ['/styles.css', { path: new URL('../public/styles.css', import.meta.url), type: 'text/css; charset=utf-8' }],
   ['/favicon.svg', { path: new URL('../desktop/assets/icon.svg', import.meta.url), type: 'image/svg+xml' }]
 ]);
@@ -81,7 +81,6 @@ export async function createApp({ databasePath, exportRoot = join(dirname(databa
     findings: createQualityFindingRepository(database, clock),
     memory: createMemoryRepository(database, clock),
     learnedNames: createLearnedNameRepository(database, clock),
-    feedback: createFeedbackRepository(database, clock),
     jobs: createJobRepository(database, clock),
     served: createServedTextService(database),
     exports: createExportRepository(database, clock, { served: createServedTextService(database) }),
@@ -148,7 +147,9 @@ export async function createApp({ databasePath, exportRoot = join(dirname(databa
   const { idleMs = 15_000, busyMs = 1_000 } = nameLearningOptions;
   let closing = false;
   let learnTimer;
-  const translationIdle = () => !closing && translationService.inFlight() === 0 && readingTranslator.isIdle() && !repositories.jobs.hasActiveTranslationJob();
+  const feedbackVerificationService = createFeedbackVerificationService({ database, repositories, provider: translationProvider, clock });
+  // A feedback check holds the model for minutes, like a translation.
+  const translationIdle = () => !closing && translationService.inFlight() === 0 && feedbackVerificationService.inFlight() === 0 && readingTranslator.isIdle() && !repositories.jobs.hasActiveTranslationJob();
   const learnSlice = async () => {
     let learned = false;
     try {
@@ -162,7 +163,7 @@ export async function createApp({ databasePath, exportRoot = join(dirname(databa
   const router = createRouter({
     libraryService: createLibraryService(repositories, sourceImportService),
     translationService,
-    feedbackVerificationService: createFeedbackVerificationService({ database, repositories }),
+    feedbackVerificationService,
     jobService,
     linkService,
     readingTranslator,

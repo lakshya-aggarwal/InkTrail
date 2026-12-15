@@ -13,9 +13,13 @@ const translatingStatus = document.querySelector('#translating-status');
 const translatingRetry = document.querySelector('#translating-retry');
 const reportTranslation = document.querySelector('#report-translation');
 const feedbackForm = document.querySelector('#feedback-form');
-const feedbackSelectedText = document.querySelector('#feedback-selected-text');
-const feedbackCorrection = document.querySelector('#feedback-correction');
-const feedbackReason = document.querySelector('#feedback-reason');
+const feedbackText = document.querySelector('#feedback-text');
+const feedbackPick = document.querySelector('#feedback-pick');
+const feedbackClearPicks = document.querySelector('#feedback-clear-picks');
+const feedbackPicked = document.querySelector('#feedback-picked');
+const feedbackSubmit = document.querySelector('#feedback-submit');
+const pickBar = document.querySelector('#pick-bar');
+const pickBarStatus = document.querySelector('#pick-bar-status');
 const feedbackStatus = document.querySelector('#feedback-status');
 const readerStatus = document.querySelector('#reader-status');
 const workspace = document.querySelector('#translation-workspace');
@@ -895,6 +899,7 @@ function renderContinueReading() {
     element('p', { className: 'eyebrow', textContent: 'Continue reading' }),
     element('h2', { textContent: entry.title }),
     element('p', { textContent: entry.currentChapterTitle }),
+    element('p', { className: 'continue-time', textContent: `Opened ${new Date(entry.progressUpdatedAt).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' })}` }),
     openButton(entry, 'Resume')
   ] : []);
 }
@@ -1090,6 +1095,8 @@ function showReaderMessage(title, message) {
   chapterNumber.textContent = '';
   chapterTitle.textContent = title;
   chapterText.replaceChildren(Object.assign(document.createElement('p'), { textContent: message }));
+  showWarnings([]);
+  chapterInfo.hidden = true;
   translationStatus.textContent = '';
   resetFeedbackForm();
   clearFeedbackStatus();
@@ -1111,29 +1118,98 @@ function clearFeedbackStatus() {
   feedbackStatus.textContent = '';
 }
 
+// Paragraph numbers are 1-based positions in the chapter, as the server numbers them.
+const FEEDBACK_PICK_LIMIT = 20;
+const feedbackPicks = new Set();
+let picking = false;
+
+function updatePicks() {
+  const picks = [...feedbackPicks].sort((left, right) => left - right);
+  const attached = picks.length > 0 ? `${picks.length} paragraph${picks.length === 1 ? '' : 's'} attached (${picks.join(', ')}).` : '';
+  chapterText.classList.toggle('picking', picking);
+  feedbackPick.setAttribute('aria-pressed', String(picking));
+  feedbackPick.textContent = picking ? 'Done picking' : 'Pick paragraphs';
+  feedbackClearPicks.hidden = picks.length === 0;
+  feedbackPicked.textContent = attached || 'Optional: attach the paragraphs your feedback is about, so the check sees the exact text.';
+  pickBar.hidden = !picking;
+  pickBarStatus.textContent = attached || 'Tap the paragraphs your feedback is about.';
+  [...chapterText.children].forEach((paragraph, at) => {
+    const picked = feedbackPicks.has(at + 1);
+    paragraph.classList.toggle('picked', picked);
+    if (picking) {
+      paragraph.tabIndex = 0;
+      paragraph.setAttribute('role', 'button');
+      paragraph.setAttribute('aria-pressed', String(picked));
+    } else {
+      for (const name of ['tabindex', 'role', 'aria-pressed']) paragraph.removeAttribute(name);
+    }
+  });
+}
+
+function togglePick(paragraph) {
+  const position = [...chapterText.children].indexOf(paragraph) + 1;
+  if (position < 1) return;
+  if (feedbackPicks.has(position)) feedbackPicks.delete(position);
+  else if (feedbackPicks.size >= FEEDBACK_PICK_LIMIT) {
+    pickBarStatus.textContent = `You can attach up to ${FEEDBACK_PICK_LIMIT} paragraphs.`;
+    return;
+  } else feedbackPicks.add(position);
+  updatePicks();
+}
+
+function stopPicking() {
+  picking = false;
+  updatePicks();
+  feedbackText.focus();
+}
+
 function resetFeedbackForm() {
   feedbackForm.reset();
   feedbackForm.hidden = true;
+  feedbackSubmit.disabled = false;
+  reportTranslation.hidden = !(currentChapter?.translatedText && currentChapter.translationRevisionId);
   reportTranslation.setAttribute('aria-expanded', 'false');
-  for (const field of [feedbackSelectedText, feedbackCorrection, feedbackReason]) field.removeAttribute('aria-invalid');
-}
-
-function selectedChapterText() {
-  const selection = window.getSelection();
-  if (selection?.rangeCount && chapterText.contains(selection.anchorNode) && chapterText.contains(selection.focusNode)) {
-    const text = selection.toString().trim();
-    if (text) return text;
-  }
-  return currentChapter?.translatedText ?? '';
+  feedbackText.removeAttribute('aria-invalid');
+  feedbackPicks.clear();
+  picking = false;
+  updatePicks();
 }
 
 function showFeedbackForm() {
   if (!currentChapter?.translatedText || !currentChapter.translationRevisionId) return;
-  feedbackSelectedText.value = selectedChapterText();
   feedbackForm.hidden = false;
+  reportTranslation.hidden = true;
   reportTranslation.setAttribute('aria-expanded', 'true');
   clearFeedbackStatus();
-  feedbackSelectedText.focus();
+  feedbackText.focus();
+}
+
+function feedbackOutcome(result) {
+  const ignored = result.ignoredCorrections > 0
+    ? ` ${result.ignoredCorrections} suggested change${result.ignoredCorrections === 1 ? '' : 's'} did not match the chapter text and ${result.ignoredCorrections === 1 ? 'was' : 'were'} ignored.`
+    : '';
+  if (!result.accepted) return `Not applied: ${result.summary}${ignored}`;
+  const saved = result.saved > 0 ? `Saved ${result.saved} change${result.saved === 1 ? '' : 's'} to memory.` : 'Nothing new was saved to memory.';
+  return `Accepted: ${result.summary} ${saved}${ignored}`;
+}
+
+const chapterInfo = document.querySelector('#chapter-info');
+function showChapterInfo(chapter, hasTranslation) {
+  const parts = [];
+  if (hasTranslation && chapter.model) parts.push(`Translated with ${chapter.model}. `);
+  if (/^https?:\/\//.test(chapter.sourceUrl ?? '')) parts.push(element('a', { href: chapter.sourceUrl, rel: 'noreferrer', target: '_blank', textContent: 'Chinese source' }));
+  chapterInfo.replaceChildren(...parts);
+  chapterInfo.hidden = parts.length === 0;
+}
+
+const chapterWarnings = document.querySelector('#chapter-warnings');
+function showWarnings(warnings) {
+  chapterWarnings.hidden = warnings.length === 0;
+  chapterWarnings.open = false;
+  chapterWarnings.querySelector('summary').textContent = `${warnings.length} ${warnings.length === 1 ? 'check needs' : 'checks need'} review`;
+  const shown = warnings.slice(0, 5).map((warning) => element('li', {}, warning));
+  if (warnings.length > 5) shown.push(element('li', { className: 'warnings-more' }, `and ${warnings.length - 5} more`));
+  chapterWarnings.querySelector('ul').replaceChildren(...shown);
 }
 
 function renderChapter(chapter, { focus = false } = {}) {
@@ -1155,11 +1231,15 @@ function renderChapter(chapter, { focus = false } = {}) {
   chapterText.replaceChildren(...chapter.paragraphs.map((paragraph, index) => {
     const bookmark = element('button', { type: 'button', className: 'bookmark-paragraph', ariaLabel: `Bookmark paragraph ${index + 1}`, title: 'Bookmark this paragraph' });
     bookmark.dataset.paragraph = index;
-    return element('p', {}, paragraph, bookmark);
+    const source = chapter.sourceParagraphs?.[index];
+    if (!source) return element('p', {}, paragraph, bookmark);
+    return element('p', {}, Object.assign(element('span', { className: 'source-text' }, source), { lang: chapter.sourceLanguage }), paragraph, bookmark);
   }));
   chapterText.lang = hasTranslation ? 'en' : chapter.sourceLanguage;
   translationStatus.textContent = '';
   reportTranslation.hidden = !hasTranslation;
+  showWarnings(hasTranslation ? chapter.warnings ?? [] : []);
+  showChapterInfo(chapter, hasTranslation);
   setNavigationAvailability(chapter);
   hideWorkspace();
   startReading(chapter, hasTranslation);
@@ -1206,6 +1286,10 @@ async function openNovel(novelId) {
 async function navigate(direction) {
   const number = direction === 'previous' ? currentChapter?.previousChapterNumber : currentChapter?.nextChapterNumber;
   if (!number || !currentChapter) return;
+  await goToChapter(number);
+}
+
+async function goToChapter(number) {
   try {
     const novelId = currentChapter.novelId;
     const chapter = await request(`/api/v1/novels/${encodeURIComponent(novelId)}/chapters/${number}`);
@@ -1216,6 +1300,53 @@ async function navigate(direction) {
     renderChapter(chapter, { focus: true });
     await refreshLibrary();
   } catch (error) { readerStatus.textContent = error.message; }
+}
+
+// Suggestions come from the server as the reader types, so a novel of thousands of chapters never fills the list.
+const jumpList = document.querySelector('#chapter-jump-list');
+const jumpChoices = new Map();
+let jumpTimer = 0;
+let jumpAsked = 0;
+async function findChapters(text) {
+  const asked = ++jumpAsked;
+  const { items } = await request(`/api/v1/novels/${encodeURIComponent(currentChapter.novelId)}/chapters?q=${encodeURIComponent(text)}&limit=20`);
+  if (asked !== jumpAsked) return null;
+  jumpChoices.clear();
+  jumpList.replaceChildren(...items.map((item) => {
+    const label = jumpChoices.has(item.title) ? `${item.title} (position ${item.chapterNumber})` : item.title;
+    jumpChoices.set(label, item.chapterNumber);
+    return element('option', { value: label });
+  }));
+  return items;
+}
+async function jumpTo(input, { exactOnly }) {
+  const text = input.value.trim();
+  if (!text || !currentChapter) return;
+  let number = jumpChoices.get(text);
+  if (!number && !exactOnly) number = (await findChapters(text))?.[0]?.chapterNumber;
+  if (!number) {
+    if (!exactOnly) readerStatus.textContent = `No chapter matches "${text}".`;
+    return;
+  }
+  input.value = '';
+  input.blur();
+  await goToChapter(number);
+}
+for (const input of document.querySelectorAll('.chapter-jump')) {
+  input.addEventListener('input', (event) => {
+    clearTimeout(jumpTimer);
+    readerStatus.textContent = '';
+    // Only a pick from the list goes straight there: typed "Chapter 1" may be the start of "Chapter 12". Enter goes too.
+    const picked = !event.inputType || event.inputType === 'insertReplacementText';
+    if (picked && jumpChoices.has(input.value.trim())) { void jumpTo(input, { exactOnly: true }); return; }
+    if (input.value.trim()) jumpTimer = setTimeout(() => { void findChapters(input.value.trim()).catch(() => {}); }, 200);
+  });
+  input.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter') return;
+    event.preventDefault();
+    clearTimeout(jumpTimer);
+    void jumpTo(input, { exactOnly: false }).catch((error) => { readerStatus.textContent = error.message; });
+  });
 }
 
 novelForm.addEventListener('submit', async (event) => {
@@ -1302,38 +1433,45 @@ reader.addEventListener('click', (event) => {
   }
 });
 feedbackForm.addEventListener('input', (event) => event.target.removeAttribute('aria-invalid'));
+feedbackPick.addEventListener('click', () => { if (picking) stopPicking(); else { picking = true; updatePicks(); } });
+feedbackClearPicks.addEventListener('click', () => { feedbackPicks.clear(); updatePicks(); });
+document.querySelector('#pick-done').addEventListener('click', stopPicking);
+chapterText.addEventListener('click', (event) => {
+  const paragraph = picking && event.target.closest('#chapter-text > p');
+  if (paragraph) togglePick(paragraph);
+});
+chapterText.addEventListener('keydown', (event) => {
+  const paragraph = picking && (event.key === 'Enter' || event.key === ' ') && event.target.closest('#chapter-text > p');
+  if (!paragraph) return;
+  event.preventDefault();
+  togglePick(paragraph);
+});
 feedbackForm.addEventListener('submit', async (event) => {
   event.preventDefault();
   if (!currentChapter?.translatedText || !currentChapter.translationRevisionId) return;
-  const fields = [
-    [feedbackSelectedText, 'Selected passage'],
-    [feedbackCorrection, 'Suggested correction'],
-    [feedbackReason, 'What needs attention?']
-  ];
-  const missing = fields.find(([field]) => !field.value.trim());
-  if (missing) {
-    const [field, label] = missing;
-    field.setAttribute('aria-invalid', 'true');
-    setFeedbackStatus(`${label} is required.`, { error: true });
-    field.focus();
+  const feedback = feedbackText.value.trim();
+  if (!feedback) {
+    feedbackText.setAttribute('aria-invalid', 'true');
+    setFeedbackStatus('Write the correction you want checked.', { error: true });
+    feedbackText.focus();
     return;
   }
+  const checked = currentChapter;
+  picking = false;
+  updatePicks();
+  feedbackSubmit.disabled = true;
+  setFeedbackStatus('Checking against the Chinese source. This can take a few minutes.');
   try {
-    await request(`/api/v1/novels/${encodeURIComponent(currentChapter.novelId)}/chapters/${currentChapter.chapterNumber}/feedback`, {
-      method: 'POST',
-      headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({
-        translationRevisionId: currentChapter.translationRevisionId,
-        selectedText: feedbackSelectedText.value.trim(),
-        sourceContext: currentChapter.originalText,
-        translatedContext: currentChapter.translatedText,
-        proposedCorrection: feedbackCorrection.value.trim(),
-        reason: feedbackReason.value.trim()
-      })
-    });
-    resetFeedbackForm();
-    setFeedbackStatus('Your translation issue report was sent. Thank you.');
+    const path = `/api/v1/novels/${encodeURIComponent(checked.novelId)}/chapters/${checked.chapterNumber}`;
+    const result = await jsonRequest(`${path}/feedback-checks`, 'POST', { feedback, paragraphs: [...feedbackPicks] });
+    // The reader may have moved to another chapter while the model was checking.
+    if (currentChapter !== checked) return;
+    if (result.accepted) renderChapter(await request(path));
+    else feedbackSubmit.disabled = false;
+    setFeedbackStatus(feedbackOutcome(result));
   } catch (error) {
+    if (currentChapter !== checked) return;
+    feedbackSubmit.disabled = false;
     setFeedbackStatus(error.message, { error: true });
   }
 });
@@ -1658,6 +1796,34 @@ function openRoute(state) {
   return inSettings() ? openSettings(state.novelId, state.chapter) : showChapter(state.novelId, state.chapter, { focus: true });
 }
 
+const reading = window.inkTrailReading;
+const readingForm = document.querySelector('#reading-form');
+let readingSettings = reading.load();
+for (const [name, choices] of Object.entries(reading.OPTIONS)) readingForm.elements[name].replaceChildren(...choices.map(([value, label]) => new Option(label, value)));
+function showReadingSettings() {
+  for (const name of Object.keys(reading.OPTIONS)) readingForm.elements[name].value = readingSettings[name];
+  const { text, background } = reading.colors(readingSettings);
+  readingForm.elements.text.value = text;
+  readingForm.elements.background.value = background;
+  reading.apply(readingSettings);
+}
+function updateReading(changes) {
+  readingSettings = { ...readingSettings, ...changes };
+  reading.save(readingSettings);
+  showReadingSettings();
+}
+function changeReading(event) {
+  const { name, value } = event.target;
+  if (name === 'text' || name === 'background') {
+    const { text, background } = reading.colors(readingSettings);
+    updateReading({ text, background, [name]: value, theme: 'custom' });
+  } else if (name) updateReading({ [name]: value });
+}
+readingForm.addEventListener('change', changeReading);
+readingForm.addEventListener('input', (event) => { if (event.target.type === 'color') changeReading(event); });
+document.querySelector('#reading-reset').addEventListener('click', () => updateReading(reading.DEFAULTS));
+reading.systemDark.addEventListener('change', () => { if (readingSettings.theme === 'system') showReadingSettings(); });
+showReadingSettings();
 document.querySelector('#open-settings').addEventListener('click', () => { const state = readerState(); if (state) void openSettings(state.novelId, state.chapter, { push: true }); });
 document.querySelector('#settings-back').addEventListener('click', async () => {
   const state = readerState();

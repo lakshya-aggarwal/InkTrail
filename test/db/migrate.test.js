@@ -76,7 +76,6 @@ test('migration creates library and source provenance tables', () => {
     'epub_export_chapters',
     'epub_exports',
     'epub_imports',
-    'feedback_reports',
     'job_attempts',
     'job_events',
     'jobs',
@@ -125,7 +124,7 @@ test('migrations are recorded once and source foreign keys are enforced', () => 
   migrate(database);
   migrate(database);
 
-  assert.equal(database.prepare('select count(*) as count from schema_migrations').get().count, 28);
+  assert.equal(database.prepare('select count(*) as count from schema_migrations').get().count, 29);
   assert.throws(() => database.prepare('insert into chapters (id, novel_id, chapter_number, title, created_at) values (?, ?, ?, ?, ?)').run('chapter-a', 'missing-novel', 1, 'One', '2026-10-11T00:00:00.000Z'));
   assert.throws(() => database.prepare(`
     insert into novel_sources (id, novel_id, site, external_novel_id, source_url, normalized_url, selected_at, created_at)
@@ -430,7 +429,7 @@ test('additive migration preserves existing translation revisions', (t) => {
   migrate(database);
 
   assert.equal(database.prepare('select translated_text from translation_revisions where id = ?').get('revision-a').translated_text, 'First');
-  assert.equal(database.prepare("select count(*) as count from sqlite_master where type = 'table' and name in ('translation_quality_findings', 'memory_entries', 'feedback_reports')").get().count, 3);
+  assert.equal(database.prepare("select count(*) as count from sqlite_master where type = 'table' and name in ('translation_quality_findings', 'memory_entries')").get().count, 2);
 });
 
 test('ownership triggers reject direct cross-novel translation records', (t) => {
@@ -452,23 +451,11 @@ test('ownership triggers reject direct cross-novel translation records', (t) => 
     insert into translation_quality_findings (id, novel_id, translation_revision_id, kind, details, created_at)
     values ('finding-a', 'novel-a', 'revision-b', 'gap', 'gap', ?)
   `).run(now));
-  assert.throws(() => database.prepare(`
-    insert into feedback_reports (
-      id, novel_id, chapter_id, translation_revision_id, selected_text, source_context, translated_context,
-      proposed_correction, reason, status, created_at, updated_at
-    ) values ('feedback-a', 'novel-a', 'chapter-a', 'revision-b', 'text', 'source', 'translation', 'correction', 'reason', 'pending', ?, ?)
-  `).run(now, now));
   database.prepare(`
     insert into translation_quality_findings (id, novel_id, translation_revision_id, kind, details, created_at)
     values ('finding-b', 'novel-a', 'revision-a', 'gap', 'gap', ?)
   `).run(now);
   assert.throws(() => database.prepare("update translation_revisions set chapter_id = 'chapter-b' where id = 'revision-a'").run(), /translation revision chapter cannot change/);
-  database.prepare(`
-    insert into feedback_reports (
-      id, novel_id, chapter_id, translation_revision_id, selected_text, source_context, translated_context,
-      proposed_correction, reason, status, created_at, updated_at
-    ) values ('feedback-b', 'novel-a', 'chapter-a', 'revision-a', 'text', 'source', 'translation', 'correction', 'reason', 'pending', ?, ?)
-  `).run(now, now);
   assert.throws(() => database.prepare("update chapters set novel_id = 'novel-b' where id = 'chapter-a'").run(), /chapter novel cannot change/);
   assert.equal(database.prepare("select novel_id from chapters where id = 'chapter-a'").get().novel_id, 'novel-a');
   assert.equal(database.prepare("select chapter_id from translation_revisions where id = 'revision-a'").get().chapter_id, 'chapter-a');

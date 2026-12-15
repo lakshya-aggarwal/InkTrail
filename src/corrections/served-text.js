@@ -44,18 +44,19 @@ export function createServedTextService(database) {
   }
 
   return {
-    // Returns { translatedText, translatedTitle } for a chapter's newest revision (or the given one).
+    // Returns { translatedText, translatedTitle, paragraphs, sourceParagraphs } for a chapter's newest revision (or the given one).
     // translatedTitle is null when no revision of the chapter has an English title.
     serve({ novelId, chapterId, originalText, revisionId = null }) {
       const revision = revisionId ? revisionById.get(revisionId) : latestRevision.get(chapterId);
       if (!revision) return null;
       const title = revision.translated_title ?? latestTitle.get(chapterId)?.translated_title ?? null;
-      const corrector = correctorFor(novelId);
-      if (!corrector) return { translatedText: revision.translated_text, translatedTitle: title, paragraphs: splitParagraphs(revision.translated_text) };
-
       const meta = safeJson(revision.meta_json);
+      // Index i of sourceParagraphs is the Chinese that paragraph i was translated from.
+      const sources = meta.sourceParagraphs ?? splitParagraphs(originalText ?? '');
+      const corrector = correctorFor(novelId);
+      if (!corrector) return { translatedText: revision.translated_text, translatedTitle: title, paragraphs: splitParagraphs(revision.translated_text), sourceParagraphs: sources };
+
       const translations = meta.translationParagraphs ?? revision.translated_text.split('\n\n');
-      const sources = meta.sourceParagraphs ?? (originalText ?? '').split('\n\n');
       const served = corrector.correctChapter({
         title: title ?? '',
         paragraphs: translations.map((translation, index) => ({ source: sources[index] ?? '', translation }))
@@ -64,7 +65,8 @@ export function createServedTextService(database) {
       return {
         paragraphs,
         translatedText: paragraphs.join('\n\n'),
-        translatedTitle: served.title || null
+        translatedTitle: served.title || null,
+        sourceParagraphs: sources
       };
     }
   };

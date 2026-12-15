@@ -40,7 +40,7 @@ async function sourceChapter() {
   return { novel, chapter: imported.body.chapter };
 }
 
-test('translation, feedback, and verified memory routes expose stable contracts', async () => {
+test('translation and verified memory routes expose stable contracts', async () => {
   const { novel, chapter } = await sourceChapter();
   const translation = await requestJson('POST', `/api/v1/novels/${novel.body.id}/chapters/7/translations`);
 
@@ -50,37 +50,8 @@ test('translation, feedback, and verified memory routes expose stable contracts'
   assert.equal(translation.body.revision.provider, 'fixture');
   assert.deepEqual(translation.body.findings, []);
 
-  const feedback = await requestJson('POST', `/api/v1/novels/${novel.body.id}/chapters/7/feedback`, {
-    translationRevisionId: translation.body.revision.id,
-    selectedText: 'Fixture translation 1.',
-    sourceContext: 'Source context',
-    translatedContext: 'Fixture translation 1.',
-    proposedCorrection: 'Corrected translation.',
-    reason: 'Verified terminology'
-  });
-  assert.equal(feedback.status, 201);
-  assert.equal(feedback.body.status, 'pending');
-
-  const reports = await requestJson('GET', `/api/v1/novels/${novel.body.id}/chapters/7/feedback`);
-  assert.deepEqual(reports, { status: 200, body: { items: [feedback.body] } });
-
-  const decision = await requestJson('PATCH', `/api/v1/novels/${novel.body.id}/feedback/${feedback.body.id}`, {
-    status: 'approved',
-    memory: {
-      sourceTerm: 'senior brother',
-      preferredRendering: 'senior brother',
-      semanticScope: 'ranks',
-      evidence: 'Verified terminology',
-      confidence: 1
-    }
-  });
-  assert.equal(decision.status, 200);
-  assert.equal(decision.body.report.status, 'approved');
-  assert.equal(decision.body.revision.revision, 2);
-  assert.equal(decision.body.memory.novelId, novel.body.id);
-
   const memory = await requestJson('GET', `/api/v1/novels/${novel.body.id}/verified-memory`);
-  assert.deepEqual(memory, { status: 200, body: { items: [decision.body.memory] } });
+  assert.deepEqual(memory, { status: 200, body: { items: [] } });
 });
 
 test('translation routes map missing sourced chapters and provider failures without provider leaks', async () => {
@@ -110,47 +81,24 @@ test('translation routes map missing sourced chapters and provider failures with
   });
 });
 
-test('feedback routes preserve validation, not-found, and conflict envelopes', async () => {
-  const { novel, chapter } = await sourceChapter();
-  const missing = await requestJson('GET', `/api/v1/novels/${novel.body.id}/chapters/8/feedback`);
-  const missingNovel = await requestJson('PATCH', '/api/v1/novels/missing/feedback/report', { status: 'rejected' });
-  const invalid = await requestJson('POST', `/api/v1/novels/${novel.body.id}/chapters/7/feedback`, []);
-  const translation = await requestJson('POST', `/api/v1/novels/${novel.body.id}/chapters/7/translations`);
-  const feedback = await requestJson('POST', `/api/v1/novels/${novel.body.id}/chapters/7/feedback`, {
-    translationRevisionId: translation.body.revision.id,
-    selectedText: 'Fixture translation 1.',
-    sourceContext: 'Source context',
-    translatedContext: 'Fixture translation 1.',
-    proposedCorrection: 'Corrected translation.',
-    reason: 'Verified terminology'
-  });
-  const missingMemory = await requestJson('PATCH', `/api/v1/novels/${novel.body.id}/feedback/${feedback.body.id}`, { status: 'approved' });
-  const approved = await requestJson('PATCH', `/api/v1/novels/${novel.body.id}/feedback/${feedback.body.id}`, {
-    status: 'approved',
-    memory: { sourceTerm: 'term', preferredRendering: 'term', semanticScope: 'scope', evidence: 'evidence', confidence: 1 }
-  });
-  const conflict = await requestJson('PATCH', `/api/v1/novels/${novel.body.id}/feedback/${feedback.body.id}`, { status: 'rejected' });
+test('feedback check route preserves validation, not-found, and conflict envelopes', async () => {
+  const { novel } = await sourceChapter();
+  const path = (number) => `/api/v1/novels/${novel.body.id}/chapters/${number}/feedback-checks`;
+  const invalid = await requestJson('POST', path(7), { feedback: '   ' });
+  const missingNovel = await requestJson('POST', '/api/v1/novels/missing/chapters/7/feedback-checks', { feedback: 'Fix it' });
+  const missingChapter = await requestJson('POST', path(8), { feedback: 'Fix it' });
+  const untranslated = await requestJson('POST', path(7), { feedback: 'Fix it' });
 
-  assert.equal(chapter.chapterNumber, 7);
-  assert.deepEqual(missing, {
-    status: 404,
-    body: { error: { code: 'not_found', message: 'chapter not found', retryable: false, resourceId: '8' } }
-  });
-  assert.deepEqual(missingNovel, {
-    status: 404,
-    body: { error: { code: 'not_found', message: 'novel not found', retryable: false, resourceId: 'missing' } }
-  });
   assert.deepEqual(invalid, {
     status: 400,
-    body: { error: { code: 'validation_error', message: 'input must be an object', retryable: false } }
+    body: { error: { code: 'validation_error', message: 'feedback must be 1 to 2000 characters', retryable: false } }
   });
-  assert.deepEqual(missingMemory, {
-    status: 400,
-    body: { error: { code: 'validation_error', message: 'sourceTerm is required', retryable: false } }
-  });
-  assert.equal(approved.status, 200);
-  assert.deepEqual(conflict, {
+  assert.equal(missingNovel.status, 404);
+  assert.equal(missingNovel.body.error.code, 'not_found');
+  assert.equal(missingChapter.status, 404);
+  assert.equal(missingChapter.body.error.code, 'not_found');
+  assert.deepEqual(untranslated, {
     status: 409,
-    body: { error: { code: 'conflict', message: 'feedback status transition is not allowed', retryable: false } }
+    body: { error: { code: 'conflict', message: 'this chapter has no English to check yet', retryable: false } }
   });
 });

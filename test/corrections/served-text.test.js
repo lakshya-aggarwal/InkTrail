@@ -30,6 +30,7 @@ test('the reader chapter carries corrected text and the English title', () => {
 
   assert.equal(chapter.translatedText, 'Shen Guanghai smiled\n\nB  -  end');
   assert.equal(chapter.translatedTitle, 'Chapter 1: Divine Light Sea');
+  assert.deepEqual(chapter.sourceParagraphs, ['光海', '乙']);
 });
 
 test('a novel with no rules is served exactly as stored', () => {
@@ -37,6 +38,7 @@ test('a novel with no rules is served exactly as stored', () => {
   const chapter = library.getReaderChapter(novel.id, 1);
 
   assert.equal(chapter.translatedText, 'Divine Light Sea smiled\n\nB — end');
+  assert.deepEqual(chapter.sourceParagraphs, ['光海', '乙']);
 });
 
 test('rule changes apply to the next read without restarting', () => {

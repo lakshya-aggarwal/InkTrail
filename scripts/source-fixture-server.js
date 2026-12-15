@@ -125,6 +125,22 @@ const fixtureTranslationProvider = {
   async listModels() {
     return ['fixture-large', 'fixture-model'];
   },
+  // Rejects feedback that says "reject"; otherwise rewrites the last picked paragraph (or the first), proposes one change
+  // the chapter does not contain, and remembers the paragraph's first two characters as a woman's name.
+  async verifyFeedback(chapter, { feedback, picked }) {
+    if (/reject/i.test(feedback)) return { accepted: false, summary: 'The Chinese does not support this.', corrections: [], terms: [] };
+    const paragraph = chapter.paragraphs[(picked.at(-1) ?? 1) - 1];
+    const source = paragraph.source.match(/[㐀-鿿]{2}/)?.[0] ?? '';
+    return {
+      accepted: true,
+      summary: 'The source supports this.',
+      corrections: [
+        { source, from: paragraph.translation, to: `Checked: ${paragraph.translation}`, reason: feedback },
+        { source, from: 'English that is not in this chapter', to: 'Anything', reason: feedback }
+      ],
+      terms: [{ source, translation: 'Fixture Name', type: 'name', note: '', gender: 'female' }]
+    };
+  },
   async learnNames(pairs) {
     const chinese = pairs.map((pair) => pair.chinese).join('\n');
     return FIXTURE_NAMES.filter((name) => chinese.includes(name.chinese));

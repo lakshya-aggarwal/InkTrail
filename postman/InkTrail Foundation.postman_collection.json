@@ -8,7 +8,6 @@
     { "key": "baseUrl", "value": "http://127.0.0.1:4278", "description": "Fixture-only server started by pnpm start:source-fixture." },
     { "key": "novelId", "value": "", "description": "Set by the Create novel request." },
     { "key": "translationRevisionId", "value": "", "description": "Set by Translate source chapter." },
-    { "key": "feedbackId", "value": "", "description": "Set by Submit translation feedback." },
     { "key": "jobId", "value": "", "description": "Set by Create translation job." },
     { "key": "catalogId", "value": "", "description": "Set by Discover source catalog." },
     { "key": "sourceIdentityId", "value": "", "description": "Set by Create vetted source identity." },
@@ -97,6 +96,27 @@
       "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
         "pm.test('reports the reading window', () => pm.expect(pm.response.code).to.equal(200));",
         "pm.test('lists the chapters still to translate', () => pm.expect(pm.response.json().pending).to.be.an('array'));"
+      ] } }]
+    },
+    {
+      "name": "Find chapters by title",
+      "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/novels/{{linkedNovelId}}/chapters?q=2&limit=20" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('lists matching chapters', () => pm.expect(pm.response.code).to.equal(200));",
+        "pm.test('each match has a number and a title', () => pm.response.json().items.forEach((item) => pm.expect(item).to.have.keys('chapterNumber', 'title')));"
+      ] } }]
+    },
+    {
+      "name": "Check reader feedback",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "content-type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"feedback\": \"师弟 is a sect junior brother here, not a younger blood brother.\",\n  \"paragraphs\": [1]\n}" },
+        "url": "{{baseUrl}}/api/v1/novels/{{linkedNovelId}}/chapters/2/feedback-checks"
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('checks the feedback, or says the chapter has no English yet', () => pm.expect([200, 409]).to.include(pm.response.code));",
+        "pm.test('a check says whether it was accepted', () => { if (pm.response.code === 200) pm.expect(pm.response.json().accepted).to.be.a('boolean'); });"
       ] } }]
     },
     {
@@ -304,35 +324,6 @@
           "exec": ["pm.test('creates a fixture translation revision', () => pm.response.to.have.status(201));", "pm.collectionVariables.set('translationRevisionId', pm.response.json().revision.id);"]
         }
       }]
-    },
-    {
-      "name": "Submit translation feedback",
-      "request": {
-        "method": "POST",
-        "header": [{ "key": "content-type", "value": "application/json" }],
-        "body": { "mode": "raw", "raw": "{\n  \"translationRevisionId\": \"{{translationRevisionId}}\",\n  \"selectedText\": \"Fixture translation 1.\",\n  \"sourceContext\": \"Fixture source context\",\n  \"translatedContext\": \"Fixture translation 1.\",\n  \"proposedCorrection\": \"Corrected fixture translation.\",\n  \"reason\": \"Verified terminology\"\n}" },
-        "url": "{{baseUrl}}/api/v1/novels/{{novelId}}/chapters/2491/feedback"
-      },
-      "event": [{
-        "listen": "test",
-        "script": {
-          "type": "text/javascript",
-          "exec": ["pm.test('creates a pending feedback report', () => pm.response.to.have.status(201));", "pm.collectionVariables.set('feedbackId', pm.response.json().id);"]
-        }
-      }]
-    },
-    {
-      "name": "List translation feedback",
-      "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/novels/{{novelId}}/chapters/2491/feedback" }
-    },
-    {
-      "name": "Approve translation feedback",
-      "request": {
-        "method": "PATCH",
-        "header": [{ "key": "content-type", "value": "application/json" }],
-        "body": { "mode": "raw", "raw": "{\n  \"status\": \"approved\",\n  \"memory\": {\n    \"sourceTerm\": \"fixture term\",\n    \"preferredRendering\": \"fixture term\",\n    \"semanticScope\": \"fixture\",\n    \"evidence\": \"Verified terminology\",\n    \"confidence\": 1\n  }\n}" },
-        "url": "{{baseUrl}}/api/v1/novels/{{novelId}}/feedback/{{feedbackId}}"
-      }
     },
     {
       "name": "List verified memory",

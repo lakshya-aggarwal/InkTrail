@@ -107,6 +107,40 @@ paths:
   /api/v1/novels/{novelId}/chapters:
     parameters:
       - $ref: '#/components/parameters/NovelId'
+    get:
+      operationId: findChapters
+      summary: Find chapters by title
+      description: Chapters whose English or original title contains the query, in reading order. An empty query lists the first chapters.
+      parameters:
+        - name: q
+          in: query
+          schema: { type: string, maxLength: 200 }
+        - name: limit
+          in: query
+          schema: { type: integer, minimum: 1, maximum: 50, default: 20 }
+      responses:
+        '200':
+          description: Matching chapters
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    items:
+                      type: object
+                      required: [chapterNumber, title]
+                      properties:
+                        chapterNumber: { type: integer, minimum: 1 }
+                        title:
+                          type: string
+                          description: The newest English title, or the original title when there is none.
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/NotFound'
     post:
       operationId: recordChapter
       summary: Record a chapter
@@ -686,72 +720,73 @@ paths:
           $ref: '#/components/responses/NotFound'
         '502':
           $ref: '#/components/responses/TranslationProviderFailed'
-  /api/v1/novels/{novelId}/chapters/{chapterNumber}/feedback:
+  /api/v1/novels/{novelId}/chapters/{chapterNumber}/feedback-checks:
     parameters:
       - $ref: '#/components/parameters/NovelId'
       - $ref: '#/components/parameters/ChapterNumber'
-    get:
-      operationId: listChapterFeedback
-      summary: List feedback reports for a chapter
+    post:
+      operationId: checkChapterFeedback
+      summary: Check a reader's feedback against the Chinese and remember it when the model agrees
+      description: >-
+        The model reads the feedback with the picked paragraphs (and their neighbours), or with paragraphs that share a
+        word with it. When it accepts, its corrections that match the chapter text are kept as novel-wide corrections tied
+        to a Chinese term, and its terms become memory and gender entries. The response comes when the check finishes,
+        which with a local model can take minutes.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [feedback]
+              properties:
+                feedback: { type: string, minLength: 1, maxLength: 2000 }
+                paragraphs:
+                  type: array
+                  description: 1-based paragraph numbers the feedback is about. Out-of-range numbers are dropped and at most 20 are used.
+                  items: { type: integer }
+            example:
+              feedback: 师弟 is a sect junior brother here, not a younger blood brother.
+              paragraphs: [3, 4]
       responses:
         '200':
-          description: Chapter feedback reports
+          description: The check's verdict
           content:
             application/json:
               schema:
                 type: object
-                required: [items]
+                required: [accepted, summary, corrections, ignoredCorrections, terms, saved]
                 properties:
-                  items:
+                  accepted: { type: boolean }
+                  summary: { type: string }
+                  corrections:
+                    type: array
+                    description: Changes whose English was found in the chapter, quoted as the chapter writes it.
+                    items:
+                      type: object
+                      required: [source, from, to, reason]
+                      properties:
+                        source: { type: string }
+                        from: { type: string }
+                        to: { type: string }
+                        reason: { type: string }
+                  ignoredCorrections:
+                    type: integer
+                    description: Suggested changes whose English is not in the chapter.
+                  terms:
                     type: array
                     items:
-                      $ref: '#/components/schemas/FeedbackReport'
-        '400':
-          $ref: '#/components/responses/ValidationError'
-        '404':
-          $ref: '#/components/responses/NotFound'
-    post:
-      operationId: submitChapterFeedback
-      summary: Submit translation feedback for a chapter
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/FeedbackSubmissionInput'
-      responses:
-        '201':
-          description: Feedback report created
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/FeedbackReport'
-        '400':
-          $ref: '#/components/responses/ValidationError'
-        '404':
-          $ref: '#/components/responses/NotFound'
-        '415':
-          $ref: '#/components/responses/UnsupportedMediaType'
-  /api/v1/novels/{novelId}/feedback/{reportId}:
-    parameters:
-      - $ref: '#/components/parameters/NovelId'
-      - $ref: '#/components/parameters/ReportId'
-    patch:
-      operationId: decideFeedback
-      summary: Verify a feedback report
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              $ref: '#/components/schemas/FeedbackDecisionInput'
-      responses:
-        '200':
-          description: Feedback decision saved
-          content:
-            application/json:
-              schema:
-                $ref: '#/components/schemas/FeedbackDecision'
+                      type: object
+                      required: [source, translation, type, note, gender]
+                      properties:
+                        source: { type: string }
+                        translation: { type: string }
+                        type: { type: string }
+                        note: { type: string }
+                        gender: { type: string, enum: [male, female, ''] }
+                  saved:
+                    type: integer
+                    description: New corrections, memory entries and gender changes. Zero when not accepted.
         '400':
           $ref: '#/components/responses/ValidationError'
         '404':
@@ -760,6 +795,10 @@ paths:
           $ref: '#/components/responses/Conflict'
         '415':
           $ref: '#/components/responses/UnsupportedMediaType'
+        '502':
+          $ref: '#/components/responses/TranslationProviderFailed'
+        '500':
+          $ref: '#/components/responses/InternalError'
   /api/v1/novels/{novelId}/verified-memory:
     parameters:
       - $ref: '#/components/parameters/NovelId'
@@ -1408,13 +1447,6 @@ components:
       schema:
         type: integer
         minimum: 1
-    ReportId:
-      name: reportId
-      in: path
-      required: true
-      schema:
-        type: string
-        minLength: 1
     JobId:
       name: jobId
       in: path
@@ -2042,7 +2074,7 @@ components:
       allOf:
         - $ref: '#/components/schemas/Chapter'
         - type: object
-          required: [hasSourceProvenance, translationRevisionId, translatedText, provider, model, revision, previousChapterNumber, nextChapterNumber]
+          required: [hasSourceProvenance, translationRevisionId, translatedText, provider, model, revision, previousChapterNumber, nextChapterNumber, warnings]
           properties:
             hasSourceProvenance:
               type: boolean
@@ -2061,6 +2093,15 @@ components:
               type: array
               items: { type: string }
               description: Paragraphs as served. Bookmarks and reading positions index into this list.
+            sourceParagraphs:
+              type: array
+              items: { type: string }
+              description: Present on translated chapters. Item i is the source-language paragraph that paragraphs[i] was translated from, for side-by-side reading.
+            warnings:
+              type: array
+              items: { type: string }
+              maxItems: 80
+              description: Checks a reader may want to review on a translated chapter, such as Chinese left in a paragraph or a remembered name whose English is missing. Empty when there is nothing to review.
             sourceLanguage:
               type: string
             needsTranslation:
@@ -2367,63 +2408,6 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/TranslationQualityFinding'
-    FeedbackSubmissionInput:
-      type: object
-      required: [translationRevisionId, selectedText, sourceContext, translatedContext, proposedCorrection, reason]
-      properties:
-        translationRevisionId:
-          type: string
-          format: uuid
-        selectedText:
-          type: string
-          minLength: 1
-        sourceContext:
-          type: string
-          minLength: 1
-        translatedContext:
-          type: string
-          minLength: 1
-        proposedCorrection:
-          type: string
-          minLength: 1
-        reason:
-          type: string
-          minLength: 1
-    FeedbackReport:
-      type: object
-      required: [id, novelId, chapterId, translationRevisionId, selectedText, sourceContext, translatedContext, proposedCorrection, reason, status, createdAt, updatedAt]
-      properties:
-        id:
-          type: string
-          format: uuid
-        novelId:
-          type: string
-          format: uuid
-        chapterId:
-          type: string
-          format: uuid
-        translationRevisionId:
-          type: string
-          format: uuid
-        selectedText:
-          type: string
-        sourceContext:
-          type: string
-        translatedContext:
-          type: string
-        proposedCorrection:
-          type: string
-        reason:
-          type: string
-        status:
-          type: string
-          enum: [pending, approved, rejected, needs_review]
-        createdAt:
-          type: string
-          format: date-time
-        updatedAt:
-          type: string
-          format: date-time
     MemoryInput:
       type: object
       required: [sourceTerm, preferredRendering, semanticScope, evidence, confidence]
@@ -2462,42 +2446,6 @@ components:
             updatedAt:
               type: string
               format: date-time
-    FeedbackDecisionInput:
-      oneOf:
-        - $ref: '#/components/schemas/ApprovedFeedbackDecisionInput'
-        - $ref: '#/components/schemas/NonApprovedFeedbackDecisionInput'
-    ApprovedFeedbackDecisionInput:
-      type: object
-      required: [status, memory]
-      properties:
-        status:
-          type: string
-          enum: [approved]
-        memory:
-          $ref: '#/components/schemas/MemoryInput'
-    NonApprovedFeedbackDecisionInput:
-      type: object
-      required: [status]
-      properties:
-        status:
-          type: string
-          enum: [rejected, needs_review]
-    FeedbackDecision:
-      type: object
-      required: [report, revision, memory]
-      properties:
-        report:
-          $ref: '#/components/schemas/FeedbackReport'
-        revision:
-          type: object
-          nullable: true
-          allOf:
-            - $ref: '#/components/schemas/TranslationRevision'
-        memory:
-          type: object
-          nullable: true
-          allOf:
-            - $ref: '#/components/schemas/MemoryEntry'
     ChapterSelection:
       oneOf:
         - type: object

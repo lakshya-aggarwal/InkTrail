@@ -342,6 +342,76 @@ export function buildParagraphRewritePrompt(items) {
 }
 
 // The legacy reader's name-learning prompt: proper nouns in a chapter that the novel's memory does not have yet.
+const FEEDBACK_SCHEMA = {
+  type: 'object',
+  additionalProperties: false,
+  required: ['accepted', 'summary', 'corrections', 'terms'],
+  properties: {
+    accepted: { type: 'boolean' },
+    summary: { type: 'string' },
+    corrections: {
+      type: 'array',
+      items: {
+        type: 'object', additionalProperties: false, required: ['source', 'from', 'to', 'reason'],
+        properties: { source: { type: 'string' }, from: { type: 'string' }, to: { type: 'string' }, reason: { type: 'string' } }
+      }
+    },
+    terms: {
+      type: 'array',
+      items: {
+        type: 'object', additionalProperties: false, required: ['source', 'translation', 'type', 'note', 'gender'],
+        properties: {
+          source: { type: 'string' }, translation: { type: 'string' }, type: { type: 'string' }, note: { type: 'string' },
+          gender: { type: 'string', enum: ['male', 'female', ''] }
+        }
+      }
+    }
+  }
+};
+const FEEDBACK_CONTEXT_PARAGRAPHS = 14;
+
+// Paragraph numbers are 1-based, as the reader numbers them. Picked paragraphs bring their neighbours, because a
+// pronoun often depends on the sentence next to it; without picks, paragraphs sharing a word with the feedback are sent.
+export function feedbackContext(chapter, feedback, picked = []) {
+  const count = chapter.paragraphs.length;
+  let positions;
+  if (picked.length > 0) {
+    positions = [...new Set(picked.flatMap((n) => [n - 1, n, n + 1]))].filter((n) => n >= 1 && n <= count).sort((a, b) => a - b);
+  } else {
+    const words = String(feedback).toLowerCase().match(/[a-z]{4,}/g) ?? [];
+    positions = chapter.paragraphs
+      .map((paragraph, at) => [paragraph, at + 1])
+      .filter(([paragraph]) => words.some((word) => `${paragraph.source} ${paragraph.translation}`.toLowerCase().includes(word)))
+      .map(([, position]) => position)
+      .slice(0, FEEDBACK_CONTEXT_PARAGRAPHS);
+    if (positions.length === 0) positions = chapter.paragraphs.slice(0, FEEDBACK_CONTEXT_PARAGRAPHS).map((_, at) => at + 1);
+  }
+  return positions
+    .map((position) => `${position}. Chinese: ${chapter.paragraphs[position - 1].source}\nEnglish: ${chapter.paragraphs[position - 1].translation}`)
+    .join('\n\n');
+}
+
+export function buildFeedbackPrompt(chapter, feedback, picked = []) {
+  return [
+    'You verify Chinese-to-English webnovel translation feedback.',
+    'Accept the feedback only if the Chinese source and webnovel context support it.',
+    'For sect relationships, translate 师弟 as junior brother, 师妹 as junior sister, 师兄 as senior brother, and 师姐 as senior sister. These are not blood relatives unless the source says so.',
+    'Return corrections as exact English text replacements: copy from character for character out of the English shown below, including punctuation, and keep it a short phrase with enough surrounding words that it only matches where the change is wanted.',
+    'Set source to one Chinese term (2 to 12 characters) that appears in the paragraphs the change applies to, never a whole sentence. The replacement then only applies to paragraphs containing that term.',
+    'Keep names and terms as they are already translated unless the feedback asks to change them.',
+    'Return terms for glossary memory when a Chinese term should consistently map to an English phrase.',
+    'When the feedback states a character\'s gender, the terms list MUST contain that character, even if the English already uses the right pronouns and no correction is needed: source is the Chinese name as written in the Chinese text, translation is the English name exactly as it already appears in the English text (do not change the name), type is name, and gender is male or female. Leave gender empty for every other term.',
+    'Do not invent plot facts.',
+    ...(picked.length > 0 ? ['', `The reader pointed at paragraphs ${picked.join(', ')}. The feedback is about these; neighbouring paragraphs are shown for context.`] : []),
+    '',
+    `Feedback: ${feedback}`,
+    '',
+    `Chapter: ${chapter.title}`,
+    '',
+    feedbackContext(chapter, feedback, picked)
+  ].join('\n');
+}
+
 export function buildNameLearningPrompt(pairs, known = []) {
   return [
     'Below are pairs of a Chinese paragraph from a xianxia webnovel and its English translation.',
@@ -364,7 +434,9 @@ export function createOllamaTranslationProvider({ fetch = globalThis.fetch, endp
   const modelListUrl = endpointUrl(endpoint, '/api/tags');
   const timeout = timeoutValue(timeoutMs);
 
-  async function generateStructured({ prompt, schema, model: requested }) {
+  const listAnswer = (answer) => Array.isArray(answer?.items) && answer.items.length <= MAX_RESPONSE_PARAGRAPHS;
+
+  async function generateStructured({ prompt, schema, model: requested, label = 'Ollama repair', valid = listAnswer }) {
     const model = requested === undefined ? MODEL : modelName(requested);
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), timeout);
@@ -376,16 +448,16 @@ export function createOllamaTranslationProvider({ fetch = globalThis.fetch, endp
           body: JSON.stringify({ model, prompt, stream: false, think: false, format: schema, options: { temperature: 0.1, repeat_penalty: REPEAT_PENALTY, num_predict: REPAIR_MAX_TOKENS, num_ctx: NUM_CTX } })
         });
       } catch {
-        fail(controller.signal.aborted ? 'Ollama repair timed out' : 'Ollama repair request failed');
+        fail(controller.signal.aborted ? `${label} timed out` : `${label} request failed`);
       }
-      if (!response?.ok) fail('Ollama repair request was unsuccessful');
+      if (!response?.ok) fail(`${label} request was unsuccessful`);
       try {
         const answer = JSON.parse(JSON.parse(await readResponseBody(response, controller.signal)).response);
-        if (!Array.isArray(answer?.items) || answer.items.length > MAX_RESPONSE_PARAGRAPHS) fail('Ollama repair response is invalid');
+        if (!valid(answer)) fail(`${label} response is invalid`);
         return answer;
       } catch (error) {
         if (error instanceof TranslationProviderError) throw error;
-        fail('Ollama repair response is invalid');
+        fail(`${label} response is invalid`);
       }
     } finally {
       clearTimeout(timeoutId);
@@ -432,6 +504,24 @@ export function createOllamaTranslationProvider({ fetch = globalThis.fetch, endp
     async rewriteParagraphs(items, { model: requested } = {}) {
       const answer = await generateStructured({ prompt: buildParagraphRewritePrompt(items), model: requested, schema: itemsSchema(['id', 'english'], { id: { type: 'string' }, english: { type: 'string' } }) });
       return new Map(answer.items.filter((reply) => typeof reply.english === 'string').map((reply) => [reply.id, reply.english]));
+    },
+    // Legacy reader feedback check: does the Chinese support the reader's complaint, and what should change?
+    async verifyFeedback(chapter, { feedback, picked = [] }, { model: requested } = {}) {
+      const answer = await generateStructured({
+        prompt: buildFeedbackPrompt(chapter, feedback, picked),
+        model: requested,
+        schema: FEEDBACK_SCHEMA,
+        label: 'Ollama feedback check',
+        valid: (value) => typeof value?.accepted === 'boolean'
+      });
+      return {
+        accepted: answer.accepted,
+        summary: String(answer.summary ?? ''),
+        corrections: (Array.isArray(answer.corrections) ? answer.corrections : []).filter((item) => item?.from && item.to),
+        terms: (Array.isArray(answer.terms) ? answer.terms : [])
+          .filter((item) => item?.source && item.translation)
+          .map((item) => ({ ...item, gender: item.gender === 'male' || item.gender === 'female' ? item.gender : '' }))
+      };
     },
     async learnNames(pairs, { model: requested, known = [] } = {}) {
       const answer = await generateStructured({

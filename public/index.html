@@ -6,6 +6,7 @@
     <title>InkTrail</title>
     <link href="/favicon.svg" rel="icon" type="image/svg+xml">
     <link rel="stylesheet" href="/styles.css">
+    <script src="/reading.js"></script>
   </head>
   <body>
     <main>
@@ -206,33 +207,55 @@
         </section>
       </section>
       <section aria-labelledby="chapter-title" id="reader">
-        <p class="reader-tools"><button id="open-settings" type="button">Novel settings</button></p>
-        <nav aria-label="Chapter navigation" class="chapter-navigation"><button type="button" data-direction="previous" aria-label="Previous chapter">Previous</button><button type="button" data-direction="next" aria-label="Next chapter">Next</button></nav>
+        <div class="reader-tools">
+          <details id="reading-settings">
+            <summary>Reading settings</summary>
+            <form id="reading-form">
+              <div><label for="reading-view">View</label><select id="reading-view" name="view"></select></div>
+              <div><label for="reading-text-size">Text size</label><select id="reading-text-size" name="textSize"></select></div>
+              <div><label for="reading-line-width">Line width</label><select id="reading-line-width" name="lineWidth"></select></div>
+              <div><label for="reading-line-height">Line spacing</label><select id="reading-line-height" name="lineHeight"></select></div>
+              <div><label for="reading-font">Font</label><select id="reading-font" name="font"></select></div>
+              <div><label for="reading-theme">Theme</label><select id="reading-theme" name="theme"></select></div>
+              <div><label for="reading-text">Text colour</label><input id="reading-text" name="text" type="color"></div>
+              <div><label for="reading-background">Background</label><input id="reading-background" name="background" type="color"></div>
+              <button id="reading-reset" type="button">Reset</button>
+            </form>
+          </details>
+          <button id="open-settings" type="button">Novel settings</button>
+        </div>
+        <nav aria-label="Chapter navigation" class="chapter-navigation"><button type="button" data-direction="previous" aria-label="Previous chapter">Previous</button><input aria-label="Go to chapter: type its number or part of its title" autocomplete="off" class="chapter-jump" enterkeyhint="go" list="chapter-jump-list" placeholder="Go to chapter…" spellcheck="false" type="text"><button type="button" data-direction="next" aria-label="Next chapter">Next</button></nav>
         <p hidden id="settings-prompt"></p>
         <div hidden id="translating"><p id="translating-status" role="status"></p><button hidden id="translating-retry" type="button">Try again</button></div>
+        <details hidden id="chapter-warnings">
+          <summary></summary>
+          <ul></ul>
+        </details>
         <details hidden id="novel-bookmarks">
           <summary>Bookmarks in this novel</summary>
           <ul class="bookmark-list" id="novel-bookmark-list"></ul>
         </details>
         <div hidden id="peek-notice"><p>Viewing a search result. Your saved place has not moved.</p><button id="peek-keep" type="button">Read from here</button></div>
+        <datalist id="chapter-jump-list"></datalist>
         <p id="chapter-number"></p>
         <h1 id="chapter-title" tabindex="-1">Choose a novel</h1>
         <article id="chapter-text"><p>Select a novel from your shelf to begin reading.</p></article>
+        <p hidden id="chapter-info"></p>
+        <div hidden id="pick-bar"><p id="pick-bar-status" role="status"></p><button id="pick-done" type="button">Done</button></div>
         <p id="translation-status" role="status"></p>
         <button aria-controls="feedback-form" aria-expanded="false" hidden id="report-translation" type="button">Report a translation issue</button>
         <form aria-describedby="feedback-status" hidden id="feedback-form" novalidate>
           <h2>Report a translation issue</h2>
-          <label for="feedback-selected-text">Selected passage</label>
-          <textarea id="feedback-selected-text" name="selectedText" required rows="4"></textarea>
-          <label for="feedback-correction">Suggested correction</label>
-          <textarea id="feedback-correction" name="proposedCorrection" required rows="4"></textarea>
-          <label for="feedback-reason">What needs attention?</label>
-          <textarea id="feedback-reason" name="reason" required rows="3"></textarea>
-          <div class="feedback-actions"><button type="submit">Send report</button><button data-feedback-cancel type="button">Cancel</button></div>
+          <label for="feedback-text">What is wrong?</label>
+          <textarea id="feedback-text" maxlength="2000" name="feedback" placeholder="Example: 师弟 is a sect junior brother here, not a younger blood brother." required rows="4"></textarea>
+          <div class="feedback-attach"><button aria-pressed="false" id="feedback-pick" type="button">Pick paragraphs</button><button hidden id="feedback-clear-picks" type="button">Clear</button></div>
+          <p id="feedback-picked"></p>
+          <p class="feedback-help">The check reads the Chinese. If it agrees, the fix is remembered for the whole novel and this chapter reloads corrected.</p>
+          <div class="feedback-actions"><button id="feedback-submit" type="submit">Check feedback</button><button data-feedback-cancel type="button">Cancel</button></div>
         </form>
         <p id="feedback-status" role="status" tabindex="-1"></p>
         <p id="reader-status" role="alert"></p>
-        <nav aria-label="Chapter navigation at end of chapter" class="chapter-navigation chapter-navigation-end"><button type="button" data-direction="previous" aria-label="Previous chapter">Previous</button><button type="button" data-direction="next" aria-label="Next chapter">Next</button></nav>
+        <nav aria-label="Chapter navigation at end of chapter" class="chapter-navigation chapter-navigation-end"><button type="button" data-direction="previous" aria-label="Previous chapter">Previous</button><input aria-label="Go to chapter: type its number or part of its title" autocomplete="off" class="chapter-jump" enterkeyhint="go" list="chapter-jump-list" placeholder="Go to chapter…" spellcheck="false" type="text"><button type="button" data-direction="next" aria-label="Next chapter">Next</button></nav>
       </section>
     </main>
     <script type="module" src="/app.js"></script>

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { ConflictError, NotFoundError, ValidationError } from '../domain/errors.js';
+import { titleChapterNumber } from '../sources/chapter-number.js';
 
 function requireObject(value) {
   if (value === null || typeof value !== 'object' || Array.isArray(value)) {
@@ -103,6 +104,25 @@ export function createChapterRepository(database, clock) {
   const firstChapter = database.prepare('select min(chapter_number) as number from chapters where novel_id = ?');
   const previousChapter = database.prepare('select chapter_number from chapters where novel_id = ? and chapter_number < ? order by chapter_number desc limit 1');
   const nextChapter = database.prepare('select chapter_number from chapters where novel_id = ? and chapter_number > ? order by chapter_number limit 1');
+
+  const titledChapters = `
+    select chapter_number, chapters.title as original_title, coalesce((
+      select translated_title from translation_revisions
+      where chapter_id = chapters.id and translated_title is not null order by revision desc limit 1
+    ), chapters.title) as title
+    from chapters where novel_id = ?
+  `;
+  // Prepared on first use: a repository built over an older schema, then migrated, has no translated_title yet.
+  let titleStatements;
+  const titled = () => titleStatements ??= {
+    byTitle: database.prepare(`
+      select chapter_number, title from (${titledChapters})
+      where title like ? escape '\\' or original_title like ? escape '\\'
+      order by chapter_number limit ?
+    `),
+    all: database.prepare(`${titledChapters} order by chapter_number`)
+  };
+  const titleNumber = (row) => Number(/^chapter\s+(\d+)\b/i.exec(row.title)?.[1]) || titleChapterNumber(row.original_title);
 
   function getSourcedChapter(novelId, chapterNumber) {
     const id = requireId(novelId, 'novelId');
@@ -245,6 +265,24 @@ export function createChapterRepository(database, clock) {
     },
 
     getSourcedChapter,
+
+    // Chapters whose English or original title contains the query, in reading order, for jumping to one.
+    findChapters(novelId, { query = '', limit = 20 } = {}) {
+      const id = requireId(novelId, 'novelId');
+      if (typeof query !== 'string' || query.length > 200) throw new ValidationError('q must be at most 200 characters');
+      if (!Number.isSafeInteger(limit) || limit < 1 || limit > 50) throw new ValidationError('limit must be an integer from 1 to 50');
+      if (!novelExists.get(id)) throw new NotFoundError('novel not found');
+      const text = query.trim();
+      const toItem = (row) => ({ chapterNumber: row.chapter_number, title: row.title });
+      // A bare number is the number in the chapter's own title, as a reader sees it; failing that, its position.
+      if (/^\d+$/.test(text)) {
+        const rows = titled().all.all(id);
+        const numbered = rows.filter((row) => titleNumber(row) === Number(text));
+        return (numbered.length > 0 ? numbered : rows.filter((row) => row.chapter_number === Number(text))).slice(0, limit).map(toItem);
+      }
+      const pattern = `%${text.replace(/[\\%_]/g, '\\$&')}%`;
+      return titled().byTitle.all(id, pattern, pattern, limit).map(toItem);
+    },
 
     // Chapter N-1 of a novel, or null when the novel has none.
     previousChapter(novelId, chapterNumber) {

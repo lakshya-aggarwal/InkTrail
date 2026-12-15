@@ -74,10 +74,6 @@ function chapterResourceId(error, novelId, chapterNumber) {
   return error instanceof NotFoundError && error.message === 'novel not found' ? novelId : chapterNumber;
 }
 
-function feedbackResourceId(error, novelId, reportId) {
-  return error instanceof NotFoundError && error.message === 'novel not found' ? novelId : reportId;
-}
-
 function queryValue(searchParams, name) {
   const value = searchParams.get(name);
   if (value === null || value.trim().length === 0) throw new ValidationError(`${name} is required`);
@@ -670,6 +666,14 @@ export function createRouter({ libraryService, translationService, feedbackVerif
     }
 
     const chapterCollectionMatch = /^\/api\/v1\/novels\/([^/]+)\/chapters$/.exec(pathname);
+    if (method === 'GET' && chapterCollectionMatch) {
+      const novelId = decodePathParameter(response, chapterCollectionMatch[1]);
+      if (novelId === undefined) return;
+      await handle(response, novelId, async () => writeJson(response, 200, {
+        items: repositories.chapters.findChapters(novelId, { query: searchParams.get('q') ?? '', limit: Number(searchParams.get('limit') ?? 20) })
+      }));
+      return;
+    }
     if (method === 'POST' && chapterCollectionMatch) {
       const novelId = decodePathParameter(response, chapterCollectionMatch[1]);
       if (novelId === undefined) return;
@@ -710,36 +714,14 @@ export function createRouter({ libraryService, translationService, feedbackVerif
       return;
     }
 
-    const feedbackCollectionMatch = /^\/api\/v1\/novels\/([^/]+)\/chapters\/([^/]+)\/feedback$/.exec(pathname);
-    if (feedbackCollectionMatch) {
-      const novelId = decodePathParameter(response, feedbackCollectionMatch[1]);
+    const feedbackCheckMatch = /^\/api\/v1\/novels\/([^/]+)\/chapters\/([^/]+)\/feedback-checks$/.exec(pathname);
+    if (method === 'POST' && feedbackCheckMatch) {
+      const novelId = decodePathParameter(response, feedbackCheckMatch[1]);
       if (novelId === undefined) return;
-      const chapterNumber = decodePathParameter(response, feedbackCollectionMatch[2]);
+      const chapterNumber = decodePathParameter(response, feedbackCheckMatch[2]);
       if (chapterNumber === undefined) return;
-      if (method === 'GET') {
-        await handle(response, (error) => chapterResourceId(error, novelId, chapterNumber), async () => {
-          const chapter = libraryService.getReaderChapter(novelId, chapterNumber);
-          writeJson(response, 200, { items: repositories.feedback.listFeedbackReports({ novelId, chapterId: chapter.id }) });
-        });
-        return;
-      }
-      if (method === 'POST') {
-        await handle(response, (error) => chapterResourceId(error, novelId, chapterNumber), async () => {
-          const chapter = libraryService.getReaderChapter(novelId, chapterNumber);
-          writeJson(response, 201, repositories.feedback.submitFeedbackReport({ ...await readObject(request), novelId, chapterId: chapter.id }));
-        });
-        return;
-      }
-    }
-
-    const feedbackDecisionMatch = /^\/api\/v1\/novels\/([^/]+)\/feedback\/([^/]+)$/.exec(pathname);
-    if (method === 'PATCH' && feedbackDecisionMatch) {
-      const novelId = decodePathParameter(response, feedbackDecisionMatch[1]);
-      if (novelId === undefined) return;
-      const reportId = decodePathParameter(response, feedbackDecisionMatch[2]);
-      if (reportId === undefined) return;
-      await handle(response, (error) => feedbackResourceId(error, novelId, reportId), async () => {
-        writeJson(response, 200, feedbackVerificationService.verifyFeedback({ ...await readObject(request), novelId, reportId }));
+      await handle(response, (error) => chapterResourceId(error, novelId, chapterNumber), async () => {
+        writeJson(response, 200, await feedbackVerificationService.checkFeedback({ ...await readObject(request), novelId, chapterNumber }));
       });
       return;
     }

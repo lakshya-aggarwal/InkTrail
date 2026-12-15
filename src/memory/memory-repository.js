@@ -52,7 +52,12 @@ export function createMemoryRepository(database, clock) {
       @id, @novelId, @sourceTerm, @preferredRendering, @semanticScope, @evidence, @confidence, @createdAt, @updatedAt
     ) on conflict(novel_id, source_term, semantic_scope) do update set
       preferred_rendering = excluded.preferred_rendering,
-      evidence = excluded.evidence,
+      -- An imported legacy glossary entry stays one (the served-text corrector reads only those), with the new reason as its note.
+      evidence = case
+        when json_valid(memory_entries.evidence) and json_extract(memory_entries.evidence, '$.origin') = 'legacy-glossary'
+          then json_set(memory_entries.evidence, '$.note', excluded.evidence)
+        else excluded.evidence
+      end,
       confidence = excluded.confidence,
       updated_at = excluded.updated_at
   `);

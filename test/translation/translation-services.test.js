@@ -4,8 +4,6 @@ import { createChapterRepository } from '../../src/chapters/chapter-repository.j
 import { openDatabase } from '../../src/db/database.js';
 import { migrate } from '../../src/db/migrate.js';
 import { ConflictError, TranslationProviderError } from '../../src/domain/errors.js';
-import { createFeedbackRepository } from '../../src/feedback/feedback-repository.js';
-import { createFeedbackVerificationService } from '../../src/feedback/feedback-verification-service.js';
 import { createJobRepository } from '../../src/jobs/job-repository.js';
 import { createMemoryRepository } from '../../src/memory/memory-repository.js';
 import { createNovelRepository } from '../../src/novels/novel-repository.js';
@@ -23,8 +21,7 @@ function fixture() {
     sources: createSourceRepository(database, clock),
     findings: createQualityFindingRepository(database, clock),
     memory: createMemoryRepository(database, clock),
-    jobs: createJobRepository(database, clock),
-    feedback: createFeedbackRepository(database, clock)
+    jobs: createJobRepository(database, clock)
   };
   return { database, repositories };
 }
@@ -73,29 +70,6 @@ function provider(paragraphs) {
       return { paragraphs, input };
     }
   };
-}
-
-function feedbackReport(repositories, novel, chapter, {
-  translatedText = 'Original translation',
-  selectedText = translatedText,
-  proposedCorrection = 'Corrected translation'
-} = {}) {
-  const revision = repositories.chapters.addTranslationRevision({
-    chapterId: chapter.id,
-    translatedText,
-    provider: 'fake',
-    model: 'fake-model'
-  });
-  return repositories.feedback.submitFeedbackReport({
-    novelId: novel.id,
-    chapterId: chapter.id,
-    translationRevisionId: revision.id,
-    selectedText,
-    sourceContext: '第一段。',
-    translatedContext: translatedText,
-    proposedCorrection,
-    reason: 'Verified terminology'
-  });
 }
 
 test('translates sourced chapters with the previous chapter ending, present memory terms with gender, and the chapter title', async (t) => {
@@ -271,174 +245,6 @@ test('persists quality findings with the translation revision', async (t) => {
     repositories.findings.listQualityFindings({ novelId: novel.id, translationRevisionId: result.revision.id }).map(({ kind }) => kind).sort(),
     ['chinese_leakage', 'malformed_paragraph', 'repeated_prose']
   );
-});
-
-test('rejects feedback without changing translation history or memory', (t) => {
-  const { database, repositories } = fixture();
-  t.after(() => database.close());
-  const novel = repositories.novels.createNovel({ title: 'First' });
-  const chapter = seededChapter(repositories, novel, 1);
-  const report = feedbackReport(repositories, novel, chapter);
-  const verify = createFeedbackVerificationService({ database, repositories });
-
-  const result = verify.verifyFeedback({ novelId: novel.id, reportId: report.id, status: 'rejected' });
-
-  assert.equal(result.report.status, 'rejected');
-  assert.equal(result.revision, null);
-  assert.equal(result.memory, null);
-  assert.deepEqual(repositories.chapters.listTranslationRevisions(chapter.id).map(({ translatedText }) => translatedText), ['Original translation']);
-  assert.deepEqual(repositories.memory.listVerifiedMemoryEntries(novel.id), []);
-});
-
-test('marks feedback for review without changing translation history or memory', (t) => {
-  const { database, repositories } = fixture();
-  t.after(() => database.close());
-  const novel = repositories.novels.createNovel({ title: 'First' });
-  const chapter = seededChapter(repositories, novel, 1);
-  const report = feedbackReport(repositories, novel, chapter);
-  const verify = createFeedbackVerificationService({ database, repositories });
-
-  const result = verify.verifyFeedback({ novelId: novel.id, reportId: report.id, status: 'needs_review' });
-
-  assert.equal(result.report.status, 'needs_review');
-  assert.equal(result.revision, null);
-  assert.equal(result.memory, null);
-  assert.deepEqual(repositories.chapters.listTranslationRevisions(chapter.id).map(({ translatedText }) => translatedText), ['Original translation']);
-  assert.deepEqual(repositories.memory.listVerifiedMemoryEntries(novel.id), []);
-});
-
-test('approval accepts full-chapter feedback and updates only the feedback novel memory', (t) => {
-  const { database, repositories } = fixture();
-  t.after(() => database.close());
-  const novel = repositories.novels.createNovel({ title: 'First' });
-  const otherNovel = repositories.novels.createNovel({ title: 'Second' });
-  const chapter = seededChapter(repositories, novel, 1);
-  const report = feedbackReport(repositories, novel, chapter);
-  repositories.memory.saveVerifiedMemoryEntry({ novelId: novel.id, sourceTerm: '师兄', preferredRendering: 'old rendering', semanticScope: 'ranks', evidence: 'old', confidence: 0.5 });
-  repositories.memory.saveVerifiedMemoryEntry({ novelId: otherNovel.id, sourceTerm: '师兄', preferredRendering: 'other rendering', semanticScope: 'ranks', evidence: 'other', confidence: 1 });
-  const verify = createFeedbackVerificationService({ database, repositories });
-
-  const result = verify.verifyFeedback({
-    novelId: novel.id,
-    reportId: report.id,
-    status: 'approved',
-    memory: { sourceTerm: '师兄', preferredRendering: 'senior brother', semanticScope: 'ranks', evidence: 'feedback report', confidence: 1 }
-  });
-
-  assert.equal(result.report.status, 'approved');
-  assert.equal(result.revision.translatedText, 'Corrected translation');
-  assert.equal(result.revision.revision, 2);
-  assert.equal(result.memory.preferredRendering, 'senior brother');
-  assert.deepEqual(repositories.chapters.listTranslationRevisions(chapter.id).map(({ translatedText }) => translatedText), ['Original translation', 'Corrected translation']);
-  assert.deepEqual(repositories.memory.listVerifiedMemoryEntries(otherNovel.id).map(({ preferredRendering }) => preferredRendering), ['other rendering']);
-});
-
-test('approval replaces a selected passage while preserving surrounding translated paragraphs', (t) => {
-  const { database, repositories } = fixture();
-  t.after(() => database.close());
-  const novel = repositories.novels.createNovel({ title: 'First' });
-  const chapter = seededChapter(repositories, novel, 1);
-  const report = feedbackReport(repositories, novel, chapter, {
-    translatedText: 'Opening paragraph.\n\nSelected paragraph.\n\nClosing paragraph.',
-    selectedText: 'Selected paragraph.',
-    proposedCorrection: 'Corrected paragraph.'
-  });
-  const verify = createFeedbackVerificationService({ database, repositories });
-
-  const result = verify.verifyFeedback({
-    novelId: novel.id,
-    reportId: report.id,
-    status: 'approved',
-    memory: { sourceTerm: '师兄', preferredRendering: 'senior brother', semanticScope: 'ranks', evidence: 'feedback report', confidence: 1 }
-  });
-
-  assert.equal(result.revision.translatedText, 'Opening paragraph.\n\nCorrected paragraph.\n\nClosing paragraph.');
-  assert.equal(repositories.chapters.getReaderChapter(novel.id, 1).translatedText, result.revision.translatedText);
-  assert.deepEqual(
-    repositories.chapters.listTranslationRevisions(chapter.id).map(({ translatedText }) => translatedText),
-    ['Opening paragraph.\n\nSelected paragraph.\n\nClosing paragraph.', 'Opening paragraph.\n\nCorrected paragraph.\n\nClosing paragraph.']
-  );
-});
-
-test('approval rejects feedback without a unique selected passage', (t) => {
-  const { database, repositories } = fixture();
-  t.after(() => database.close());
-  const novel = repositories.novels.createNovel({ title: 'First' });
-  const missingChapter = seededChapter(repositories, novel, 1);
-  const ambiguousChapter = seededChapter(repositories, novel, 2);
-  const overlappingChapter = seededChapter(repositories, novel, 3);
-  const missingReport = feedbackReport(repositories, novel, missingChapter, {
-    translatedText: 'Opening paragraph.\n\nClosing paragraph.',
-    selectedText: 'Absent paragraph.'
-  });
-  const ambiguousReport = feedbackReport(repositories, novel, ambiguousChapter, {
-    translatedText: 'Repeated paragraph.\n\nRepeated paragraph.',
-    selectedText: 'Repeated paragraph.',
-    proposedCorrection: 'Corrected paragraph.'
-  });
-  const overlappingReport = feedbackReport(repositories, novel, overlappingChapter, {
-    translatedText: 'banana',
-    selectedText: 'ana',
-    proposedCorrection: 'x'
-  });
-  const verify = createFeedbackVerificationService({ database, repositories });
-  const memory = { sourceTerm: '师兄', preferredRendering: 'senior brother', semanticScope: 'ranks', evidence: 'feedback report', confidence: 1 };
-
-  assert.throws(() => verify.verifyFeedback({ novelId: novel.id, reportId: missingReport.id, status: 'approved', memory }), /does not match/);
-  assert.throws(() => verify.verifyFeedback({ novelId: novel.id, reportId: ambiguousReport.id, status: 'approved', memory }), /ambiguous/);
-  assert.throws(() => verify.verifyFeedback({ novelId: novel.id, reportId: overlappingReport.id, status: 'approved', memory }), /ambiguous/);
-  assert.equal(repositories.feedback.listFeedbackReports({ novelId: novel.id, chapterId: missingChapter.id })[0].status, 'pending');
-  assert.equal(repositories.feedback.listFeedbackReports({ novelId: novel.id, chapterId: ambiguousChapter.id })[0].status, 'pending');
-  assert.equal(repositories.feedback.listFeedbackReports({ novelId: novel.id, chapterId: overlappingChapter.id })[0].status, 'pending');
-  assert.deepEqual(repositories.chapters.listTranslationRevisions(missingChapter.id).map(({ translatedText }) => translatedText), ['Opening paragraph.\n\nClosing paragraph.']);
-  assert.deepEqual(repositories.chapters.listTranslationRevisions(ambiguousChapter.id).map(({ translatedText }) => translatedText), ['Repeated paragraph.\n\nRepeated paragraph.']);
-  assert.deepEqual(repositories.chapters.listTranslationRevisions(overlappingChapter.id).map(({ translatedText }) => translatedText), ['banana']);
-  assert.deepEqual(repositories.memory.listVerifiedMemoryEntries(novel.id), []);
-});
-
-test('rejects approval for feedback targeting a stale translation revision', (t) => {
-  const { database, repositories } = fixture();
-  t.after(() => database.close());
-  const novel = repositories.novels.createNovel({ title: 'First' });
-  const chapter = seededChapter(repositories, novel, 1);
-  const report = feedbackReport(repositories, novel, chapter);
-  repositories.chapters.addTranslationRevision({
-    chapterId: chapter.id,
-    translatedText: 'Current translation',
-    provider: 'fake',
-    model: 'fake-model'
-  });
-  const verify = createFeedbackVerificationService({ database, repositories });
-
-  assert.throws(
-    () => verify.verifyFeedback({
-      novelId: novel.id,
-      reportId: report.id,
-      status: 'approved',
-      memory: { sourceTerm: '师兄', preferredRendering: 'senior brother', semanticScope: 'ranks', evidence: 'feedback report', confidence: 1 }
-    }),
-    ConflictError
-  );
-  assert.equal(repositories.feedback.listFeedbackReports({ novelId: novel.id, chapterId: chapter.id })[0].status, 'pending');
-  assert.deepEqual(repositories.chapters.listTranslationRevisions(chapter.id).map(({ translatedText }) => translatedText), ['Original translation', 'Current translation']);
-  assert.equal(repositories.chapters.getReaderChapter(novel.id, 1).translatedText, 'Current translation');
-  assert.deepEqual(repositories.memory.listVerifiedMemoryEntries(novel.id), []);
-});
-
-test('approval rolls back when verified memory cannot be stored', (t) => {
-  const { database, repositories } = fixture();
-  t.after(() => database.close());
-  const novel = repositories.novels.createNovel({ title: 'First' });
-  const chapter = seededChapter(repositories, novel, 1);
-  const report = feedbackReport(repositories, novel, chapter);
-  const verify = createFeedbackVerificationService({ database, repositories });
-
-  assert.throws(
-    () => verify.verifyFeedback({ novelId: novel.id, reportId: report.id, status: 'approved', memory: { sourceTerm: '' } }),
-    /sourceTerm is required/
-  );
-  assert.equal(repositories.feedback.listFeedbackReports({ novelId: novel.id, chapterId: chapter.id })[0].status, 'pending');
-  assert.deepEqual(repositories.chapters.listTranslationRevisions(chapter.id).map(({ translatedText }) => translatedText), ['Original translation']);
 });
 
 test('long chapters translate in balanced chunks that carry English context and only the glossary terms present', async (t) => {

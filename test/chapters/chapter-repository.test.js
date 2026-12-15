@@ -59,3 +59,26 @@ test('validates chapter inputs and prevents duplicate chapter numbers per novel'
   assert.throws(() => chapters.recordChapter({ ...input, chapterNumber: 0 }), ValidationError);
   assert.throws(() => chapters.addTranslationRevision({ chapterId: 'missing', translatedText: 'Text', provider: 'test', model: 'test' }), NotFoundError);
 });
+
+test('chapters are found by the number in their title, by English or Chinese title text, or by position', (t) => {
+  const { database, novels, chapters } = repositories();
+  t.after(() => database.close());
+  const novel = novels.createNovel({ title: 'Jump' });
+  const record = (chapterNumber, title) => chapters.recordChapter({ novelId: novel.id, chapterNumber, title, originalText: '文', sourceUrl: null });
+  record(1, '第一章：归来');
+  const second = record(2, '第二章：灯火');
+  record(3, '作者的话');
+  record(4, '第三章：100%_剑');
+  chapters.addTranslationRevision({ chapterId: second.id, translatedText: 'Lamp', provider: 'test', model: 'test', translatedTitle: 'Chapter 2: Lamp Fire' });
+  const find = (query, limit) => chapters.findChapters(novel.id, { query, limit }).map((item) => [item.chapterNumber, item.title]);
+
+  assert.deepEqual(find('2'), [[2, 'Chapter 2: Lamp Fire']]);
+  assert.deepEqual(find('3'), [[4, '第三章：100%_剑']]);
+  assert.deepEqual(find('4'), [[4, '第三章：100%_剑']], 'no title names chapter 4, so the fourth chapter is the answer');
+  assert.deepEqual(find('lamp'), [[2, 'Chapter 2: Lamp Fire']]);
+  assert.deepEqual(find('灯火'), [[2, 'Chapter 2: Lamp Fire']]);
+  assert.deepEqual(find('%_'), [[4, '第三章：100%_剑']]);
+  assert.deepEqual(find('', 2), [[1, '第一章：归来'], [2, 'Chapter 2: Lamp Fire']]);
+  assert.throws(() => find('x', 51), ValidationError);
+  assert.throws(() => chapters.findChapters('missing', {}), NotFoundError);
+});

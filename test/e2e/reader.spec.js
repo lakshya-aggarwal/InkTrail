@@ -431,45 +431,42 @@ test('stale direct source import does not navigate a newer workspace', async ({ 
 
 test('reader uses the latest English revision', async ({ page }, testInfo) => {
   const { novelId, translation } = await seedTranslatedSourceChapter(page.request, { sourceUrl: fixtureChapterUrl(testInfo, 1) });
-  const report = await page.request.post(`/api/v1/novels/${novelId}/chapters/1/feedback`, {
-    data: {
-      translationRevisionId: translation.revision.id,
-      selectedText: 'Fixture translation 1.',
-      sourceContext: 'Source context',
-      translatedContext: 'Fixture translation 1.',
-      proposedCorrection: 'Verified correction.',
-      reason: 'Meaning is clearer.'
-    }
-  });
-  const reportBody = await report.json();
-  await page.request.patch(`/api/v1/novels/${novelId}/feedback/${reportBody.id}`, {
-    data: {
-      status: 'approved',
-      memory: { sourceTerm: 'term', preferredRendering: 'term', semanticScope: 'scope', evidence: 'evidence', confidence: 1 }
-    }
-  });
+  const retranslated = await page.request.post(`/api/v1/novels/${novelId}/chapters/1/translations`);
+  const latest = (await retranslated.json()).revision;
+  expect(latest.revision).toBe(translation.revision.revision + 1);
+  const reader = await (await page.request.get(`/api/v1/novels/${novelId}/chapters/1`)).json();
+  expect(reader.translationRevisionId).toBe(latest.id);
   await page.goto(`/?novel=${novelId}&chapter=1`);
 
-  await expect(page.locator('#chapter-text')).toContainText('Verified correction.');
   await expect(page.locator('#chapter-text')).toContainText('Fixture translation 2.');
   await expect(page.getByText('English translation unavailable. Showing the original Chinese.')).toBeHidden();
 });
 
-test('reader submits a translation issue with selected text and context', async ({ page }, testInfo) => {
+test('reader feedback on a picked paragraph is checked, remembered and shown corrected', async ({ page }, testInfo) => {
   const { novelId } = await seedTranslatedSourceChapter(page.request, { sourceUrl: fixtureChapterUrl(testInfo, 2) });
   await page.goto(`/?novel=${novelId}&chapter=1`);
   await expect(page.locator('#feedback-status')).toHaveAttribute('role', 'status');
   await page.getByRole('button', { name: 'Report a translation issue' }).click();
-  await expect(page.getByLabel('Selected passage')).toHaveValue('Fixture translation 1.\n\nFixture translation 2.\n\nFixture translation 3.\n\nFixture translation 4.');
-  await page.getByLabel('Suggested correction').fill('The city walls were dark.');
-  await page.getByLabel('What needs attention?').fill('The first sentence changes the scene.');
-  const response = page.waitForResponse((item) => item.url().endsWith('/feedback') && item.request().method() === 'POST');
-  await page.getByRole('button', { name: 'Send report' }).click();
+  await page.getByLabel('What is wrong?').fill('看见 is about seeing the road home.');
+  await page.getByRole('button', { name: 'Pick paragraphs' }).click();
+  await expect(page.locator('#pick-bar')).toBeVisible();
+  await expect(page.locator('#chapter-text .bookmark-paragraph').first()).toBeHidden();
+  await page.getByRole('button', { name: 'Fixture translation 3.' }).click();
+  await expect(page.locator('#pick-bar-status')).toHaveText('1 paragraph attached (3).');
+  await page.screenshot({ path: testInfo.outputPath('feedback-picking.png') });
+  await page.getByRole('button', { name: 'Done', exact: true }).click();
+  await expect(page.locator('#pick-bar')).toBeHidden();
+  await expect(page.getByLabel('What is wrong?')).toBeFocused();
 
-  expect((await response).status()).toBe(201);
-  await expect(page.locator('#feedback-status')).toContainText('Your translation issue report was sent. Thank you.');
-  await expect(page.locator('#feedback-status')).toHaveAttribute('role', 'status');
+  const sent = page.waitForRequest((item) => item.url().endsWith('/feedback-checks'));
+  await page.getByRole('button', { name: 'Check feedback' }).click();
+  expect((await sent).postDataJSON()).toEqual({ feedback: '看见 is about seeing the road home.', paragraphs: [3] });
+  await expect(page.locator('#feedback-status')).toHaveText('Accepted: The source supports this. Saved 3 changes to memory. 1 suggested change did not match the chapter text and was ignored.');
+  await expect(page.locator('#chapter-text p').nth(2)).toHaveText('Checked: Fixture translation 3.', { useInnerText: true });
+  await expect(page.locator('#chapter-text p').nth(1)).toHaveText('Fixture translation 2.', { useInnerText: true });
   await expect(page.locator('#feedback-form')).toBeHidden();
+  const memory = await (await page.request.get(`/api/v1/novels/${novelId}/verified-memory`)).json();
+  expect(memory.items.map((item) => [item.sourceTerm, item.preferredRendering])).toEqual([['看见', 'Fixture Name']]);
 
   await page.evaluate((id) => {
     window.history.pushState({}, '', `/?novel=${id}&chapter=2`);
@@ -479,18 +476,21 @@ test('reader submits a translation issue with selected text and context', async 
   await expect(page.locator('#feedback-status')).toBeEmpty();
 });
 
-test('reader keeps feedback errors visible and focused', async ({ page }, testInfo) => {
+test('reader keeps feedback errors visible and focused, and says when a check is not applied', async ({ page }, testInfo) => {
   const { novelId } = await seedTranslatedSourceChapter(page.request, { sourceUrl: fixtureChapterUrl(testInfo, 3) });
   await page.goto(`/?novel=${novelId}&chapter=1`);
   await page.getByRole('button', { name: 'Report a translation issue' }).click();
-  await page.getByLabel('Suggested correction').fill('A correction');
-  await page.getByLabel('What needs attention?').fill('A reason');
-  await page.getByLabel('Selected passage').fill('');
-  await page.getByRole('button', { name: 'Send report' }).click();
+  await page.getByRole('button', { name: 'Check feedback' }).click();
 
-  await expect(page.locator('#feedback-status')).toHaveText('Selected passage is required.');
-  await expect(page.getByLabel('Selected passage')).toBeFocused();
-  await expect(page.getByLabel('Selected passage')).toHaveAttribute('aria-invalid', 'true');
+  await expect(page.locator('#feedback-status')).toHaveText('Write the correction you want checked.');
+  await expect(page.getByLabel('What is wrong?')).toBeFocused();
+  await expect(page.getByLabel('What is wrong?')).toHaveAttribute('aria-invalid', 'true');
+
+  await page.getByLabel('What is wrong?').fill('Please reject this one.');
+  await page.getByRole('button', { name: 'Check feedback' }).click();
+  await expect(page.locator('#feedback-status')).toHaveText('Not applied: The Chinese does not support this.');
+  await expect(page.getByLabel('What is wrong?')).toHaveValue('Please reject this one.');
+  await expect(page.getByRole('button', { name: 'Check feedback' })).toBeEnabled();
 
   await page.getByRole('button', { name: 'Cancel' }).click();
   await expect(page.locator('#feedback-status')).toBeEmpty();
