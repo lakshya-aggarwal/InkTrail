@@ -264,7 +264,7 @@ async function writeDownload(response, download, exportId) {
   });
 }
 
-export function createRouter({ libraryService, translationService, feedbackVerificationService, jobService, linkService, readingTranslator, sourceCatalogService, sourceResolutionService, metadataService, epubBuilder, epubImportService, chapterSearch, repositories, createBackup }) {
+export function createRouter({ libraryService, translationService, feedbackVerificationService, jobService, linkService, readingTranslator, nameLearningService, sourceCatalogService, sourceResolutionService, metadataService, epubBuilder, epubImportService, chapterSearch, repositories, createBackup }) {
   return async function router(request, response) {
     const { method } = request;
     const { pathname, searchParams } = new URL(request.url ?? '/', 'http://localhost');
@@ -401,6 +401,23 @@ export function createRouter({ libraryService, translationService, feedbackVerif
         response.end();
       });
       return;
+    }
+
+    const learnedNamesMatch = /^\/api\/v1\/novels\/([^/]+)\/learned-names(|\/approve|\/reject|\/approve-consistent)$/.exec(pathname);
+    if (learnedNamesMatch) {
+      const [, encodedNovelId, resource] = learnedNamesMatch;
+      const action = {
+        'GET ': async (novelId) => writeJson(response, 200, nameLearningService.list(novelId)),
+        'POST /approve': async (novelId) => writeJson(response, 200, nameLearningService.approve(novelId, await readObject(request))),
+        'POST /reject': async (novelId) => writeJson(response, 200, nameLearningService.reject(novelId, await readObject(request))),
+        'POST /approve-consistent': async (novelId) => writeJson(response, 200, nameLearningService.approveConsistent(novelId))
+      }[`${method} ${resource}`];
+      if (action) {
+        const novelId = decodePathParameter(response, encodedNovelId);
+        if (novelId === undefined) return;
+        await handle(response, novelId, () => action(novelId));
+        return;
+      }
     }
 
     const metadataMatch = /^\/api\/v1\/novels\/([^/]+)\/(metadata|metadata\/refresh|metadata\/unmapped-tags|cover)$/.exec(pathname);

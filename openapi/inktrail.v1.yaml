@@ -559,6 +559,113 @@ paths:
                 $ref: '#/components/schemas/ReadingStatus'
         '404':
           $ref: '#/components/responses/NotFound'
+  /api/v1/novels/{novelId}/learned-names:
+    parameters:
+      - $ref: '#/components/parameters/NovelId'
+    get:
+      operationId: listLearnedNames
+      summary: Names found in new translations, waiting for review
+      description: >-
+        After a chapter is translated, the model lists the proper nouns in it that the novel's memory does not have yet.
+        This runs in the background, one chapter at a time, only while nothing is being translated. Names already in
+        memory or decided on are not listed.
+      responses:
+        '200':
+          description: The undecided names seen in the most chapters, with totals
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LearnedNameList'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/novels/{novelId}/learned-names/approve:
+    parameters:
+      - $ref: '#/components/parameters/NovelId'
+    post:
+      operationId: approveLearnedName
+      summary: Add a learned name to the novel's memory
+      description: Saves the rendering as a verified memory entry; a trusted gender is added to the novel's profile.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [sourceTerm, rendering]
+              properties:
+                sourceTerm:
+                  type: string
+                rendering:
+                  type: string
+                  maxLength: 60
+                  description: English only.
+            example:
+              sourceTerm: 林雪
+              rendering: Lin Xue
+      responses:
+        '200':
+          description: The names still waiting
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LearnedNameList'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/novels/{novelId}/learned-names/reject:
+    parameters:
+      - $ref: '#/components/parameters/NovelId'
+    post:
+      operationId: rejectLearnedName
+      summary: Stop listing a learned name
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [sourceTerm]
+              properties:
+                sourceTerm:
+                  type: string
+            example:
+              sourceTerm: 林雪
+      responses:
+        '200':
+          description: The names still waiting
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LearnedNameList'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/NotFound'
+  /api/v1/novels/{novelId}/learned-names/approve-consistent:
+    parameters:
+      - $ref: '#/components/parameters/NovelId'
+    post:
+      operationId: approveConsistentLearnedNames
+      summary: Approve every consistent name with its suggested rendering
+      responses:
+        '200':
+          description: How many were approved, and the names still waiting
+          content:
+            application/json:
+              schema:
+                allOf:
+                  - $ref: '#/components/schemas/LearnedNameList'
+                  - type: object
+                    required: [approved]
+                    properties:
+                      approved:
+                        type: integer
+                        minimum: 0
+        '404':
+          $ref: '#/components/responses/NotFound'
   /api/v1/novels/{novelId}/chapters/{chapterNumber}/translations:
     parameters:
       - $ref: '#/components/parameters/NovelId'
@@ -1454,6 +1561,61 @@ components:
           format: uri
           description: Supported HTTPS source book URL. iQiyi detail, catalog, and reader links canonicalize to its detail URL.
           example: https://www.kujiang.com/book/9
+    LearnedNameList:
+      type: object
+      required: [items, total, consistentCount, queued]
+      properties:
+        total:
+          type: integer
+          minimum: 0
+          description: Undecided names in all; items holds the 50 seen in the most chapters.
+        consistentCount:
+          type: integer
+          minimum: 0
+          description: Undecided names approve-consistent would approve.
+        queued:
+          type: integer
+          minimum: 0
+          description: Translated chapters not read for names yet.
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/LearnedName'
+    LearnedName:
+      type: object
+      required: [sourceTerm, suggested, usedRenderings, type, gender, chapterCount, consistent]
+      properties:
+        sourceTerm:
+          type: string
+        suggested:
+          type: string
+          description: The rendering most chapters suggested.
+        usedRenderings:
+          type: array
+          description: What the translations actually wrote, most chapters first.
+          items:
+            type: object
+            required: [text, count]
+            properties:
+              text:
+                type: string
+              count:
+                type: integer
+        type:
+          type: string
+          enum: [name, title, place, sect, term]
+        gender:
+          type: string
+          enum: ['', male, female]
+          description: Set only when every chapter that gave one agrees, and at least two did.
+        chapterCount:
+          type: integer
+          minimum: 1
+        consistent:
+          type: boolean
+          description: >-
+            A person seen in at least three chapters with one plain pinyin suggestion from at least 60% of them, which is
+            also the rendering the translations used most, when they used one.
     ReadingStatus:
       type: object
       required: [chapterNumber, pending, current, retrying, error]

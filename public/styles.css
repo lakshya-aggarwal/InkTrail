@@ -23,6 +23,17 @@ main { display: grid; gap: 2rem; grid-template-columns: minmax(15rem, 18rem) min
 #novel-sources { border-top: 1px solid var(--rule); margin-top: 1.5rem; padding-top: 1rem; }
 #novel-sources h2 { font-size: 1.25rem; line-height: 1.25; margin: 0; }
 #novel-sources .link-form { margin-top: 0.75rem; }
+#learned-names { border-top: 1px solid var(--rule); margin-top: 1.5rem; padding-top: 1rem; }
+#learned-names h2 { font-size: 1.25rem; line-height: 1.25; margin: 0; }
+.learned-names-help, #learned-names-status, .learned-name-facts { color: var(--muted-ink); font-family: system-ui, sans-serif; font-size: 0.9rem; }
+#learned-names-list { list-style: none; margin: 0.75rem 0 0; padding: 0; }
+#learned-names-list li { border-top: 1px solid var(--rule); padding: 0.75rem 0; }
+#learned-names-list li:first-child { border-top: 0; padding-top: 0; }
+.learned-name-term { font-size: 1.1rem; margin-right: 0.5rem; }
+.learned-name-facts { margin: 0.25rem 0 0.5rem; }
+#learned-names-list form { align-items: center; display: flex; flex-wrap: wrap; gap: 0.5rem; }
+#learned-names-list input { flex: 1 1 12rem; min-width: 0; width: auto; }
+.learned-name-actions { display: flex; gap: 0.5rem; }
 #source-update { align-items: center; display: flex; flex-wrap: wrap; gap: 0.75rem; margin-top: 0.75rem; }
 #source-update-status { color: var(--muted-ink); font-family: system-ui, sans-serif; font-size: 0.9rem; margin: 0; }
 #advanced-sources { border-top: 1px solid var(--rule); padding-top: 1rem; }

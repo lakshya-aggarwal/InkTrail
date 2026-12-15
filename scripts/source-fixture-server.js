@@ -92,6 +92,12 @@ async function fixtureFetch(url) {
       headers: { 'content-type': 'text/html; charset=utf-8' }
     });
   }
+  if (fixtureMode === '5') {
+    // A chapter with names for name learning to find.
+    return new Response('<h1 class="article-title">第五章 相逢</h1><article class="article-content"><p>林雪看着叶无缺。</p><p>天剑宗的弟子来了。</p></article>', {
+      headers: { 'content-type': 'text/html; charset=utf-8' }
+    });
+  }
   if (fixtureMode === '8' || fixtureMode === '9') {
     const marker = fixtureMode === '8' ? 'E2E_SLOW_TRANSLATION' : 'E2E_UNAVAILABLE_TRANSLATION';
     return new Response(`<h1 class="article-title">Fixture chapter</h1><article class="article-content"><p>测试内容 ${marker}</p></article>`, {
@@ -106,11 +112,22 @@ async function fixtureFetch(url) {
   throw new Error('fixture source URL is not configured');
 }
 
+// What the model would list for the names in fixture chapters (mode 5).
+const FIXTURE_NAMES = [
+  { chinese: '林雪', english: '', suggested: 'Lin Xue', type: 'name', gender: 'female' },
+  { chinese: '叶无缺', english: '', suggested: 'Ye Wuque', type: 'name', gender: 'male' },
+  { chinese: '天剑宗', english: '', suggested: 'Heavenly Sword Sect', type: 'sect', gender: '' }
+];
+
 const fixtureTranslationProvider = {
   provider: 'fixture',
   model: 'fixture-model',
   async listModels() {
     return ['fixture-large', 'fixture-model'];
+  },
+  async learnNames(pairs) {
+    const chinese = pairs.map((pair) => pair.chinese).join('\n');
+    return FIXTURE_NAMES.filter((name) => chinese.includes(name.chinese));
   },
   async translate({ originalChinese, model = 'fixture-model' }) {
     if (originalChinese.includes('E2E_SLOW_TRANSLATION')) {
@@ -138,7 +155,8 @@ const app = await createApp({
   runnerOptions: { retryDelayMs: 5 },
   // Saved fixture pages need no polite spacing; it would hold the shared job runner for seconds.
   piaotiaOptions: { minIntervalMs: 0 },
-  readingOptions: { retryMs: 5 }
+  readingOptions: { retryMs: 5 },
+  nameLearningOptions: { idleMs: 50, busyMs: 0 }
 });
 const port = Number(process.env.PORT ?? 4278);
 app.server.listen(port, '127.0.0.1');

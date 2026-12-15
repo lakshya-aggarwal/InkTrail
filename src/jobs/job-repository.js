@@ -662,6 +662,11 @@ export function createJobRepository(database, clock) {
       return toJob(job);
     },
 
+    // True while any novel has a translation job that is running or will run (queued, or waiting to retry).
+    hasActiveTranslationJob() {
+      return database.prepare("select 1 from jobs where type = 'translate_chapters' and state in ('queued', 'running', 'retrying') limit 1").get() !== undefined;
+    },
+
     listJobs(novelId) {
       const id = requireNovel(novelId);
       return database.prepare('select * from jobs where novel_id = ? order by created_at desc, id desc').all(id).map(toJob);

@@ -78,18 +78,7 @@ export function createChapterRepository(database, clock) {
     where chapters.novel_id = ? and chapters.chapter_number = ?
       and exists (select 1 from chapter_sources where chapter_sources.chapter_id = chapters.id)
   `);
-  const priorSourcedOriginalTexts = database.prepare(`
-    select original_text
-    from (
-      select chapters.original_text, chapters.chapter_number
-      from chapters
-      where chapters.novel_id = ? and chapters.chapter_number < ?
-        and exists (select 1 from chapter_sources where chapter_sources.chapter_id = chapters.id)
-      order by chapters.chapter_number desc
-      limit 3
-    )
-    order by chapter_number
-  `);
+  const chapterBeforeNumber = database.prepare('select id, original_text from chapters where novel_id = ? and chapter_number = ?');
   const chapterById = database.prepare('select 1 from chapters where id = ?');
   const insertChapter = database.prepare(`
     insert into chapters (id, novel_id, chapter_number, title, original_text, source_url, created_at)
@@ -257,9 +246,10 @@ export function createChapterRepository(database, clock) {
 
     getSourcedChapter,
 
-    listPriorSourcedOriginalTexts(novelId, chapterNumber) {
-      const chapter = getSourcedChapter(novelId, chapterNumber);
-      return priorSourcedOriginalTexts.all(chapter.novelId, chapter.chapterNumber).map(({ original_text }) => original_text);
+    // Chapter N-1 of a novel, or null when the novel has none.
+    previousChapter(novelId, chapterNumber) {
+      const row = chapterBeforeNumber.get(requireId(novelId, 'novelId'), requireChapterNumber(chapterNumber) - 1);
+      return row ? { id: row.id, originalText: row.original_text } : null;
     }
   };
 }

@@ -109,6 +109,13 @@
           </form>
           <div hidden id="source-update"><button id="check-updates" type="button">Check for new chapters</button><p id="source-update-status" role="status"></p></div>
         </section>
+        <section aria-labelledby="learned-names-title" hidden id="learned-names">
+          <h2 id="learned-names-title">Names to review</h2>
+          <p class="learned-names-help">Names found in newly translated chapters. Approve one to keep its English the same in every later chapter.</p>
+          <button hidden id="approve-consistent" type="button"></button>
+          <ul id="learned-names-list"></ul>
+          <p id="learned-names-status" role="status"></p>
+        </section>
         <section aria-label="Translation workspace" hidden id="translation-workspace">
           <div class="workspace-heading"><p class="eyebrow">Workspace</p><h2 id="workspace-title">Continue this novel</h2></div>
           <form id="workspace-form" novalidate>

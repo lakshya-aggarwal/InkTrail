@@ -98,25 +98,31 @@ function feedbackReport(repositories, novel, chapter, {
   });
 }
 
-test('translates sourced chapters with bounded prior context and verified novel memory', async (t) => {
+test('translates sourced chapters with the previous chapter ending, present memory terms with gender, and the chapter title', async (t) => {
   const { database, repositories } = fixture();
   t.after(() => database.close());
   const novel = repositories.novels.createNovel({ title: 'First' });
   const otherNovel = repositories.novels.createNovel({ title: 'Second' });
-  seededChapter(repositories, novel, 1, 'Earlier source text 1');
-  seededChapter(repositories, novel, 2, 'Earlier source text 2');
-  seededChapter(repositories, novel, 3, 'Earlier source text 3');
-  seededChapter(repositories, novel, 4, 'Earlier source text 4');
-  const chapter = seededChapter(repositories, novel, 5);
+  database.prepare('update novels set translation_profile_json = ? where id = ?').run(JSON.stringify({ femaleTerms: ['林雪'] }), novel.id);
+  seededChapter(repositories, novel, 3, '更早的一段。');
+  const previous = seededChapter(repositories, novel, 4, '一。\n\n二。\n\n三。\n\n四。');
+  repositories.chapters.addTranslationRevision({ chapterId: previous.id, translatedText: 'One.\n\nTwo.\n\nLin Shue left.\n\nFour.', provider: 'fake', model: 'fake-model' });
+  // A reader's correction reaches the next chapter's story context, so a fixed name is not carried forward misspelled.
+  database.prepare("insert into corrections (id, novel_id, from_text, to_text, origin, created_at) values ('c1', ?, 'Lin Shue', 'Lin Xue', 'manual', '2026-10-13')").run(novel.id);
+  const chapter = repositories.chapters.recordChapter({ novelId: novel.id, chapterNumber: 5, title: '第五章 归来', originalText: '师兄看着林雪。\n\n第二段。' });
+  sourceChapter(repositories, novel, chapter, `${novel.id}-5`);
   repositories.memory.saveVerifiedMemoryEntry({ novelId: novel.id, sourceTerm: '师兄', preferredRendering: 'senior brother', semanticScope: 'ranks', evidence: 'verified', confidence: 1 });
+  repositories.memory.saveVerifiedMemoryEntry({ novelId: novel.id, sourceTerm: '林雪', preferredRendering: 'Lin Xue', semanticScope: 'name', evidence: 'verified', confidence: 1 });
+  repositories.memory.saveVerifiedMemoryEntry({ novelId: novel.id, sourceTerm: '天剑宗', preferredRendering: 'Heavenly Sword Sect', semanticScope: 'sect', evidence: 'verified', confidence: 1 });
+  repositories.memory.saveVerifiedMemoryEntry({ novelId: novel.id, sourceTerm: '归来', preferredRendering: 'Return', semanticScope: 'term', evidence: 'only in the title', confidence: 1 });
   repositories.memory.saveVerifiedMemoryEntry({ novelId: otherNovel.id, sourceTerm: '师兄', preferredRendering: 'elder brother', semanticScope: 'ranks', evidence: 'other novel', confidence: 1 });
   let request;
-  const translationProvider = provider(['First paragraph.', 'Second paragraph.']);
   const translate = createTranslationService({ database, repositories, provider: {
-    ...translationProvider,
+    provider: 'fake',
+    model: 'fake-model',
     async translate(input) {
       request = input;
-      return translationProvider.translate(input);
+      return { paragraphs: ['First paragraph.', 'Second paragraph.'], title: 'Chapter 5: Return' };
     }
   } });
 
@@ -125,9 +131,35 @@ test('translates sourced chapters with bounded prior context and verified novel 
   assert.equal(result.revision.revision, 1);
   assert.equal(result.revision.translatedText, 'First paragraph.\n\nSecond paragraph.');
   assert.deepEqual(result.findings, []);
-  assert.deepEqual(request.priorContext, ['Earlier source text 2', 'Earlier source text 3', 'Earlier source text 4']);
-  assert.deepEqual(request.verifiedMemory.map(({ preferredRendering }) => preferredRendering), ['senior brother']);
-  assert.deepEqual(repositories.chapters.listTranslationRevisions(chapter.id), [result.revision]);
+  assert.deepEqual(request.storyContext, ['Two.', 'Lin Xue left.', 'Four.']);
+  assert.equal(request.priorContext, undefined);
+  assert.equal(request.chapterTitle, '第五章 归来');
+  const sent = request.verifiedMemory.map(({ preferredRendering, gender = null }) => [preferredRendering, gender]).sort();
+  assert.deepEqual(sent, [['Lin Xue', 'female'], ['Return', null], ['senior brother', null]]);
+  assert.equal(repositories.chapters.getLatestRevisionDetail(chapter.id).translatedTitle, 'Chapter 5: Return');
+});
+
+test('sends no story context when the previous chapter has no English, and keeps a Chinese title out of the revision', async (t) => {
+  const { database, repositories } = fixture();
+  t.after(() => database.close());
+  const novel = repositories.novels.createNovel({ title: 'No English yet' });
+  seededChapter(repositories, novel, 1, '前一章。');
+  const chapter = repositories.chapters.recordChapter({ novelId: novel.id, chapterNumber: 2, title: '第二章 夜', originalText: '第一段。' });
+  sourceChapter(repositories, novel, chapter, `${novel.id}-2`);
+  let request;
+  const translate = createTranslationService({ database, repositories, provider: {
+    provider: 'fake',
+    model: 'fake-model',
+    async translate(input) {
+      request = input;
+      return { paragraphs: ['First paragraph.'], title: '第二章 Night' };
+    }
+  } });
+
+  await translate.translateChapter({ novelId: novel.id, chapterNumber: 2 });
+
+  assert.equal(request.storyContext, undefined);
+  assert.equal(repositories.chapters.getLatestRevisionDetail(chapter.id).translatedTitle, null);
 });
 
 test('records the model captured by a durable translation request', async (t) => {

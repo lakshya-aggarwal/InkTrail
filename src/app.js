@@ -15,6 +15,8 @@ import { createJobRepository } from './jobs/job-repository.js';
 import { createJobService } from './jobs/job-service.js';
 import { createTranslationJobRunner } from './jobs/translation-job-runner.js';
 import { createMemoryRepository } from './memory/memory-repository.js';
+import { createLearnedNameRepository } from './memory/learned-name-repository.js';
+import { createNameLearningService } from './memory/name-learning-service.js';
 import { createNovelRepository } from './novels/novel-repository.js';
 import { createProgressRepository } from './reading/progress-repository.js';
 import { createServedTextService } from './corrections/served-text.js';
@@ -60,7 +62,7 @@ async function serveBrowserAsset(request, response) {
   return true;
 }
 
-export async function createApp({ databasePath, exportRoot = join(dirname(databasePath), 'exports'), fetch = globalThis.fetch, translationProvider = createOllamaTranslationProvider({ fetch }), writeEpubArchive: archiveWriter = writeEpubArchive, runnerOptions = {}, piaotiaOptions = {}, readingOptions = {}, novelPingExtractor = createNovelPingExtractor({ fetch }) }) {
+export async function createApp({ databasePath, exportRoot = join(dirname(databasePath), 'exports'), fetch = globalThis.fetch, translationProvider = createOllamaTranslationProvider({ fetch }), writeEpubArchive: archiveWriter = writeEpubArchive, runnerOptions = {}, piaotiaOptions = {}, readingOptions = {}, nameLearningOptions = {}, novelPingExtractor = createNovelPingExtractor({ fetch }) }) {
   const database = openDatabase({ databasePath });
   try {
     migrate(database);
@@ -78,6 +80,7 @@ export async function createApp({ databasePath, exportRoot = join(dirname(databa
     sources: createSourceRepository(database, clock),
     findings: createQualityFindingRepository(database, clock),
     memory: createMemoryRepository(database, clock),
+    learnedNames: createLearnedNameRepository(database, clock),
     feedback: createFeedbackRepository(database, clock),
     jobs: createJobRepository(database, clock),
     served: createServedTextService(database),
@@ -139,13 +142,31 @@ export async function createApp({ databasePath, exportRoot = join(dirname(databa
   };
   indexTimer = setTimeout(indexSlice, 0).unref();
   const linkService = createLinkService({ repositories, adapterRegistry, sourceCatalogService, sourceImportService, jobService });
+  const readingTranslator = createReadingTranslator({ repositories, translationService, linkService, ...readingOptions });
+  const nameLearningService = createNameLearningService({ database, repositories, provider: translationProvider, clock });
+  // Learns names from new translations one chapter at a time, only while nothing is being translated: there is one model.
+  const { idleMs = 15_000, busyMs = 1_000 } = nameLearningOptions;
+  let closing = false;
+  let learnTimer;
+  const translationIdle = () => !closing && translationService.inFlight() === 0 && readingTranslator.isIdle() && !repositories.jobs.hasActiveTranslationJob();
+  const learnSlice = async () => {
+    let learned = false;
+    try {
+      learned = translationIdle() && await nameLearningService.learnNext({ shouldContinue: translationIdle });
+    } catch (error) {
+      if (!closing) console.error(`name learning paused: ${error.message}`);
+    }
+    if (!closing) learnTimer = setTimeout(learnSlice, learned ? busyMs : idleMs).unref();
+  };
+  learnTimer = setTimeout(learnSlice, idleMs).unref();
   const router = createRouter({
     libraryService: createLibraryService(repositories, sourceImportService),
     translationService,
     feedbackVerificationService: createFeedbackVerificationService({ database, repositories }),
     jobService,
     linkService,
-    readingTranslator: createReadingTranslator({ repositories, translationService, linkService, ...readingOptions }),
+    readingTranslator,
+    nameLearningService,
     sourceCatalogService,
     sourceResolutionService,
     chapterSearch,
@@ -174,6 +195,7 @@ export async function createApp({ databasePath, exportRoot = join(dirname(databa
     close: () => {
       if (closePromise !== null) return closePromise;
       closePromise = (async () => {
+        closing = true;
         let serverError = null;
         try {
           await new Promise((resolve, reject) => server.close((error) => error ? reject(error) : resolve()));
@@ -182,6 +204,7 @@ export async function createApp({ databasePath, exportRoot = join(dirname(databa
         }
         await runner.stop();
         clearTimeout(indexTimer);
+        clearTimeout(learnTimer);
         database.close();
         if (serverError) throw serverError;
       })();

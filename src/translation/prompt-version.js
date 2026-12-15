@@ -1,7 +1,7 @@
 import { createHash } from 'node:crypto';
 
 // Bump when the prompt or a repair pass changes in a way that should make old translations eligible for a rerun.
-export const PROMPT_VERSION = 'inktrail-v2';
+export const PROMPT_VERSION = 'inktrail-v3';
 
 // A novel's style notes are part of the prompt, so editing them is a new prompt version for that novel.
 export function promptVersionFor(profile) {

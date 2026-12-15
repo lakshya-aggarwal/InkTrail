@@ -784,6 +784,65 @@ function reviewItem(alias) {
   return element('li', {}, form);
 }
 
+const learnedNames = document.querySelector('#learned-names');
+const learnedNamesList = document.querySelector('#learned-names-list');
+const learnedNamesStatus = document.querySelector('#learned-names-status');
+const approveConsistent = document.querySelector('#approve-consistent');
+let learnedNamesNovelId = null;
+
+const plural = (count, word) => `${count.toLocaleString('en-US')} ${count === 1 ? word : `${word}s`}`;
+
+function renderLearnedNames(data) {
+  learnedNames.hidden = data.total === 0 && data.queued === 0;
+  approveConsistent.hidden = data.consistentCount === 0;
+  approveConsistent.textContent = `Approve ${plural(data.consistentCount, 'consistent name')}`;
+  learnedNamesList.replaceChildren(...data.items.map(learnedNameItem));
+  if (data.total > data.items.length) learnedNamesStatus.textContent = `Showing ${data.items.length} of ${plural(data.total, 'name')}, the most frequent first.`;
+  else learnedNamesStatus.textContent = data.total === 0 ? `Reading ${plural(data.queued, 'new chapter')} for names.` : '';
+}
+
+// Runs one change for the open novel and ignores the answer if another novel was opened meanwhile.
+async function changeLearnedNames(message, action) {
+  const novelId = learnedNamesNovelId;
+  learnedNamesStatus.textContent = message;
+  try {
+    const data = await action(`${novelPath(novelId)}/learned-names`);
+    if (novelId !== learnedNamesNovelId) return;
+    renderLearnedNames(data);
+    if (data.approved !== undefined) learnedNamesStatus.textContent = `Approved ${plural(data.approved, 'name')}.`;
+  } catch (error) {
+    if (novelId === learnedNamesNovelId) learnedNamesStatus.textContent = error.message;
+  }
+}
+
+function learnedNameItem(item) {
+  const used = item.usedRenderings.filter(({ text }) => text !== item.suggested).map(({ text, count }) => `${text} (${count})`);
+  const facts = [item.type, item.gender, `seen in ${plural(item.chapterCount, 'chapter')}`, ...(used.length ? [`translated as ${used.join(', ')}`] : [])].filter(Boolean).join(' · ');
+  const input = element('input', { required: true, maxLength: 60, value: item.suggested, ariaLabel: `English for ${item.sourceTerm}` });
+  const reject = element('button', { type: 'button', textContent: 'Reject', ariaLabel: `Reject ${item.sourceTerm}` });
+  // The buttons wrap together, so on a narrow screen they sit side by side under the input.
+  const actions = element('span', { className: 'learned-name-actions' }, element('button', { type: 'submit', textContent: 'Approve', ariaLabel: `Approve ${item.sourceTerm}` }), reject);
+  const form = element('form', {}, input, actions);
+  form.addEventListener('submit', (event) => {
+    event.preventDefault();
+    void changeLearnedNames('Saving...', (path) => jsonRequest(`${path}/approve`, 'POST', { sourceTerm: item.sourceTerm, rendering: input.value }));
+  });
+  reject.addEventListener('click', () => { void changeLearnedNames('Saving...', (path) => jsonRequest(`${path}/reject`, 'POST', { sourceTerm: item.sourceTerm })); });
+  return element('li', {}, element('span', { className: 'learned-name-term', lang: 'zh', textContent: item.sourceTerm }), element('p', { className: 'learned-name-facts', textContent: facts }), form);
+}
+
+approveConsistent.addEventListener('click', () => {
+  if (!window.confirm(`${approveConsistent.textContent} with their suggested English? Approved names are added to this novel's memory and cannot be rejected here afterwards.`)) return;
+  void changeLearnedNames('Approving...', (path) => request(`${path}/approve-consistent`, { method: 'POST' }));
+});
+
+function loadLearnedNames(novelId) {
+  learnedNamesNovelId = novelId;
+  learnedNames.hidden = true;
+  learnedNamesList.replaceChildren();
+  return changeLearnedNames('', (path) => request(path));
+}
+
 async function loadDetails(entry) {
   detailsEntry = entry;
   detailsView.replaceChildren();
@@ -1583,6 +1642,7 @@ async function openSettings(novelId, chapterNumber, { push = false } = {}) {
   settingsTitle.focus({ preventScroll: true });
   window.scrollTo(0, 0);
   void loadDetails({ id: novelId, title: entry?.title ?? '' });
+  void loadLearnedNames(novelId);
   try {
     currentChapter = await request(`${novelPath(novelId)}/chapters/${chapterNumber}`);
     showWorkspace(currentChapter);

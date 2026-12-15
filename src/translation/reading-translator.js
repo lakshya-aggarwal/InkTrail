@@ -136,6 +136,9 @@ export function createReadingTranslator({ repositories, translationService, link
 
     status,
 
+    // True when no novel's reading window has a chapter left to translate.
+    isIdle: () => worker === null,
+
     // For tests: resolves once every window is finished.
     async idle() {
       while (worker) await worker;

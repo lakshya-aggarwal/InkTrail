@@ -100,6 +100,33 @@
       ] } }]
     },
     {
+      "name": "List learned names",
+      "request": { "method": "GET", "url": "{{baseUrl}}/api/v1/novels/{{linkedNovelId}}/learned-names" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('lists names waiting for review', () => pm.expect(pm.response.json().items).to.be.an('array'));",
+        "pm.test('counts chapters not read for names yet', () => pm.expect(pm.response.json().queued).to.be.a('number'));"
+      ] } }]
+    },
+    {
+      "name": "Approve learned name",
+      "request": {
+        "method": "POST",
+        "header": [{ "key": "content-type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"sourceTerm\": \"林雪\",\n  \"rendering\": \"Lin Xue\"\n}" },
+        "url": "{{baseUrl}}/api/v1/novels/{{linkedNovelId}}/learned-names/approve"
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('approves a waiting name, or says it is not waiting', () => pm.expect([200, 404]).to.include(pm.response.code));"
+      ] } }]
+    },
+    {
+      "name": "Approve consistent learned names",
+      "request": { "method": "POST", "url": "{{baseUrl}}/api/v1/novels/{{linkedNovelId}}/learned-names/approve-consistent" },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('reports how many names were approved', () => pm.expect(pm.response.json().approved).to.be.a('number'));"
+      ] } }]
+    },
+    {
       "name": "Discover source catalog",
       "request": {
         "method": "POST",

@@ -10,6 +10,10 @@ const MAX_SOURCE_CHARS = 64_000;
 const MAX_SOURCE_SEGMENTS = 500;
 const MAX_CONTEXT_ITEMS = 3;
 const MAX_CONTEXT_CHARS = 6_000;
+const MAX_TITLE_CHARS = 500;
+// Ollama's default context window is small enough to silently cut a long chapter's prompt; every call uses the same size so the
+// model is not reloaded between translation and repair calls.
+const NUM_CTX = 12_288;
 const MAX_MEMORY_ENTRIES = 50;
 const MAX_STYLE_NOTES_CHARS = 8_000;
 // A repair answer lists a few paragraphs; without a cap a looping one keeps Ollama busy long after our timeout, and every
@@ -117,12 +121,6 @@ function timeoutValue(timeoutMs) {
   return timeoutMs;
 }
 
-function normalizeContext(value) {
-  return requireArray(value, 'priorContext')
-    .slice(-MAX_CONTEXT_ITEMS)
-    .map((item) => requireText(item, 'priorContext item', MAX_CONTEXT_CHARS));
-}
-
 function normalizeMemory(value) {
   return requireArray(value, 'verifiedMemory')
     .slice(0, MAX_MEMORY_ENTRIES)
@@ -133,7 +131,8 @@ function normalizeMemory(value) {
       return {
         sourceTerm: requireText(entry.sourceTerm, 'memory sourceTerm', MAX_MEMORY_FIELD_CHARS),
         preferredRendering: requireText(entry.preferredRendering, 'memory preferredRendering', MAX_MEMORY_FIELD_CHARS),
-        semanticScope: optionalText(entry.semanticScope, 'memory semanticScope', MAX_MEMORY_FIELD_CHARS)
+        semanticScope: optionalText(entry.semanticScope, 'memory semanticScope', MAX_MEMORY_FIELD_CHARS),
+        gender: entry.gender === 'female' || entry.gender === 'male' ? entry.gender : null
       };
     });
 }
@@ -144,35 +143,59 @@ export function shapeTranslationContext(input) {
   }
   return {
     originalChinese: requireText(input.originalChinese, 'originalChinese', MAX_SOURCE_CHARS),
-    priorContext: normalizeContext(input.priorContext),
     verifiedMemory: normalizeMemory(input.verifiedMemory),
-    storyContext: requireArray(input.storyContext, 'storyContext').slice(-MAX_CONTEXT_ITEMS).map((item) => requireText(item, 'storyContext item', MAX_CONTEXT_CHARS)),
-    styleNotes: optionalText(input.styleNotes, 'styleNotes', MAX_STYLE_NOTES_CHARS)
+    // Only the end of an over-long paragraph is kept: it is continuity, and a long paragraph must not fail the next chapter.
+    storyContext: requireArray(input.storyContext, 'storyContext').slice(-MAX_CONTEXT_ITEMS).map((item) => requireText(typeof item === 'string' ? item.slice(-MAX_CONTEXT_CHARS) : item, 'storyContext item', MAX_CONTEXT_CHARS)),
+    styleNotes: optionalText(input.styleNotes, 'styleNotes', MAX_STYLE_NOTES_CHARS),
+    chapterTitle: optionalText(input.chapterTitle, 'chapterTitle', MAX_TITLE_CHARS)
   };
 }
 
+// Rules every novel gets, from the legacy reader's prompt. A novel's own terms (realms, sects, its 神/圣 usage) belong in its style notes.
+const BASE_RULES = [
+  'You are an expert Chinese webnovel translator specializing in Xianxia and Xuanhuan literature.',
+  'Translate the Chinese webnovel source into fluent, immersive English prose.',
+  'Preserve plot details, names, cultivation terms, and source paragraph boundaries.',
+  'Return exactly one English paragraph for every numbered source segment.',
+  'Never merge paragraphs: when a sentence continues into the next numbered segment, still translate each segment separately under its own number.',
+  '',
+  'Names and entities:',
+  "- Personal names: romanize every name a character is called by, including nicknames and pet names, using capitalized Hanyu Pinyin of exactly the characters written (小胖子 -> Xiao Pangzi, 老黑 -> Lao Hei). Never translate a name into English words (never 'Maple Leaf' for 枫叶 or 'Little Fatty' for 小胖子).",
+  '- Brother/elder forms of address keep the pinyin of the name they are built on (潇洒哥 -> Brother Xiaosa, 枫叶兄 -> Brother Fengye). Never give a character a surname or number that is not in the Chinese, and never reuse another memory character\'s name for an unknown one.',
+  '- Titles and epithets that are not used as names are translated by meaning (枪王 -> Spear King, 剑圣 -> Sword Saint).',
+  '- Only personal names use pinyin. Places, sects, factions, formations, artifacts, techniques and cultivation realms are translated into English by meaning.',
+  '',
+  'Honorifics (never mix them up):',
+  "- 大人 is 'Lord', 'Milord', 'Excellency' or 'Sir' by context, never 'adult'. 前辈 Senior; 晚辈/后辈 Junior; 长老 Elder; 长辈 Elders; 老祖/始祖 Ancestor or Patriarch; 宗主/掌门 Sect Master; 师兄/师姐 Senior Brother/Senior Sister; 师弟/师妹 Junior Brother/Junior Sister.",
+  '',
+  'Numbers, idioms and memory:',
+  '- 万 is 10,000 and 亿 is 100,000,000 (五万 = 50,000; 十二万八千 = 128,000; 两亿 = 200 million). Keep digits that are already in the source exactly.',
+  '- Translate idioms (成语) and metaphors by meaning, not word for word.',
+  '- Write English only. Never leave Chinese characters in the translation.',
+  '- Use verified novel memory exactly when its source term appears. A memory term applies only where the Chinese uses it as that term; the same characters inside another word keep their ordinary meaning.',
+  '- A memory entry marked female or male is a character of that gender: always refer to that character with she/her or he/him, including where the Chinese uses no pronoun.'
+];
+
+const memoryLine = (entry) => {
+  const labels = [entry.semanticScope, entry.gender].filter(Boolean);
+  return `- ${entry.sourceTerm}: ${entry.preferredRendering}${labels.length ? ` (${labels.join(', ')})` : ''}`;
+};
+
 export function buildTranslationPrompt(input) {
-  const { originalChinese, priorContext, verifiedMemory, storyContext, styleNotes } = shapeTranslationContext(input);
+  const { originalChinese, verifiedMemory, storyContext, styleNotes, chapterTitle } = shapeTranslationContext(input);
   const sourceSegments = originalChinese.split(/\n\s*\n/).map((segment) => segment.trim()).filter(Boolean);
   if (sourceSegments.length === 0 || sourceSegments.length > MAX_SOURCE_SEGMENTS) {
     fail('originalChinese is invalid');
   }
   return [
-    'Translate the Chinese webnovel source into fluent English prose.',
-    'Preserve plot details, names, cultivation terms, and source paragraph boundaries.',
-    'Return exactly one English paragraph for every numbered source segment.',
-    'Use verified novel memory exactly when its source term appears.',
-    'Do not leave Chinese characters in the English translation.',
-    'Never merge paragraphs: when a sentence continues into the next numbered segment, still translate each segment separately under its own number.',
+    ...BASE_RULES,
     ...(styleNotes ? ['', 'Style and terminology notes for this novel:', styleNotes] : []),
     '',
     'Verified novel memory:',
-    verifiedMemory.length === 0 ? '(none)' : verifiedMemory.map((entry) => `- ${entry.sourceTerm}: ${entry.preferredRendering}${entry.semanticScope ? ` (${entry.semanticScope})` : ''}`).join('\n'),
+    verifiedMemory.length === 0 ? '(none)' : verifiedMemory.map(memoryLine).join('\n'),
     '',
     ...(storyContext.length === 0 ? [] : ['Story so far (the English just before this text, for continuity of names and pronouns; do not translate or repeat it):', storyContext.map((item) => `> ${item}`).join('\n'), '']),
-    'Prior context:',
-    priorContext.length === 0 ? '(none)' : priorContext.map((item, index) => `${index + 1}. ${item}`).join('\n\n'),
-    '',
+    ...(chapterTitle ? ["Chapter title (put its English in \"title\" as 'Chapter N: Title', taking N from 第N章):", normalizeChineseNumbers(chapterTitle), ''] : []),
     'Source segments:',
     sourceSegments.map((segment, index) => `${index + 1}. ${normalizeChineseNumbers(segment)}`).join('\n\n')
   ].join('\n');
@@ -247,7 +270,7 @@ async function readResponseBody(response, signal) {
   return new TextDecoder().decode(body);
 }
 
-function parseTranslationResponse(body) {
+function parseTranslationResponse(body, { withTitle = false } = {}) {
   let payload;
   let translation;
   try {
@@ -256,10 +279,11 @@ function parseTranslationResponse(body) {
   } catch {
     fail('Ollama translation response is invalid');
   }
-  if (payload === null || typeof payload !== 'object' || typeof payload.response !== 'string' || translation === null || typeof translation !== 'object' || Array.isArray(translation) || !Array.isArray(translation.paragraphs) || translation.paragraphs.length > MAX_RESPONSE_PARAGRAPHS || Object.keys(translation).some((key) => key !== 'paragraphs') || translation.paragraphs.some((paragraph) => typeof paragraph !== 'string' || paragraph.length > MAX_RESPONSE_PARAGRAPH_CHARS)) {
+  if (payload === null || typeof payload !== 'object' || typeof payload.response !== 'string' || translation === null || typeof translation !== 'object' || Array.isArray(translation) || !Array.isArray(translation.paragraphs) || translation.paragraphs.length > MAX_RESPONSE_PARAGRAPHS || Object.keys(translation).some((key) => key !== 'paragraphs' && !(withTitle && key === 'title')) || (translation.title !== undefined && (typeof translation.title !== 'string' || translation.title.length > MAX_TITLE_CHARS)) || translation.paragraphs.some((paragraph) => typeof paragraph !== 'string' || paragraph.length > MAX_RESPONSE_PARAGRAPH_CHARS)) {
     fail('Ollama translation response is invalid');
   }
-  return { paragraphs: translation.paragraphs.map((paragraph) => paragraph.trim()) };
+  const title = typeof translation.title === 'string' && translation.title.trim() ? translation.title.trim() : null;
+  return { paragraphs: translation.paragraphs.map((paragraph) => paragraph.trim()), ...(withTitle ? { title } : {}) };
 }
 
 
@@ -317,6 +341,21 @@ export function buildParagraphRewritePrompt(items) {
   ].join('\n');
 }
 
+// The legacy reader's name-learning prompt: proper nouns in a chapter that the novel's memory does not have yet.
+export function buildNameLearningPrompt(pairs, known = []) {
+  return [
+    'Below are pairs of a Chinese paragraph from a xianxia webnovel and its English translation.',
+    'List every proper noun in the Chinese that is not in the known list: people (including nicknames and forms of address built on a name, e.g. 潇洒哥, 鹿老八), titles used as a name, places, sects and clans, and named realms, techniques or artifacts.',
+    'For each give: chinese (exactly as written in the Chinese); english (exactly the words this translation used for it, or empty if it was left out);',
+    'suggested (for a person: capitalized Hanyu Pinyin of exactly the characters, keeping an address form in English, e.g. 潇洒哥 -> Brother Xiaosa, 鹿老八 -> Lu Laoba, 小胖子 -> Xiao Pangzi; for anything else: a short English translation by meaning);',
+    'type (name, title, place, sect, or term); gender (male or female for a person when the text makes it clear, otherwise empty).',
+    "Skip common words, pronouns, numbers, and generic descriptions such as 'the old man'.",
+    `Known (skip these): ${known.join('、') || '(none)'}`,
+    '',
+    JSON.stringify({ pairs })
+  ].join('\n');
+}
+
 export function createOllamaTranslationProvider({ fetch = globalThis.fetch, endpoint = DEFAULT_ENDPOINT, timeoutMs = DEFAULT_TIMEOUT_MS } = {}) {
   if (typeof fetch !== 'function') {
     fail('Ollama fetch client is invalid');
@@ -334,7 +373,7 @@ export function createOllamaTranslationProvider({ fetch = globalThis.fetch, endp
       try {
         response = await fetch(url, {
           method: 'POST', redirect: 'error', headers: { 'content-type': 'application/json' }, signal: controller.signal,
-          body: JSON.stringify({ model, prompt, stream: false, think: false, format: schema, options: { temperature: 0.1, repeat_penalty: REPEAT_PENALTY, num_predict: REPAIR_MAX_TOKENS } })
+          body: JSON.stringify({ model, prompt, stream: false, think: false, format: schema, options: { temperature: 0.1, repeat_penalty: REPEAT_PENALTY, num_predict: REPAIR_MAX_TOKENS, num_ctx: NUM_CTX } })
         });
       } catch {
         fail(controller.signal.aborted ? 'Ollama repair timed out' : 'Ollama repair request failed');
@@ -394,15 +433,33 @@ export function createOllamaTranslationProvider({ fetch = globalThis.fetch, endp
       const answer = await generateStructured({ prompt: buildParagraphRewritePrompt(items), model: requested, schema: itemsSchema(['id', 'english'], { id: { type: 'string' }, english: { type: 'string' } }) });
       return new Map(answer.items.filter((reply) => typeof reply.english === 'string').map((reply) => [reply.id, reply.english]));
     },
+    async learnNames(pairs, { model: requested, known = [] } = {}) {
+      const answer = await generateStructured({
+        prompt: buildNameLearningPrompt(pairs, known),
+        model: requested,
+        schema: itemsSchema(['chinese', 'english', 'suggested', 'type', 'gender'], {
+          chinese: { type: 'string' },
+          english: { type: 'string' },
+          suggested: { type: 'string' },
+          type: { type: 'string', enum: ['name', 'title', 'place', 'sect', 'term'] },
+          gender: { type: 'string', enum: ['male', 'female', ''] }
+        })
+      });
+      return answer.items;
+    },
     async translate(input, { repairTail = true } = {}) {
       const model = input?.model === undefined ? MODEL : modelName(input.model);
       const prompt = buildTranslationPrompt(input);
       // The schema pins the paragraph count so the model cannot give up early with a short list.
       const count = splitSource(input.originalChinese).length;
-      const schema = { ...translationSchema, properties: { paragraphs: { ...translationSchema.properties.paragraphs, minItems: count, maxItems: count } } };
+      const withTitle = typeof input.chapterTitle === 'string' && input.chapterTitle.trim() !== '';
+      const paragraphsSchema = { ...translationSchema.properties.paragraphs, minItems: count, maxItems: count };
+      const schema = withTitle
+        ? { ...translationSchema, required: ['title', 'paragraphs'], properties: { title: { type: 'string', maxLength: MAX_TITLE_CHARS }, paragraphs: paragraphsSchema } }
+        : { ...translationSchema, properties: { paragraphs: paragraphsSchema } };
       // A loop inside one paragraph never closes the JSON; capping the output (about twice what a chapter chunk needs, seen
       // at 0.55 tokens per Chinese character) turns a ten-minute hang into a quick invalid answer that the retry handles.
-      const numPredict = Math.ceil(input.originalChinese.length * 1.2) + count * 8 + 200;
+      const numPredict = Math.ceil(input.originalChinese.length * 1.2) + count * 8 + 200 + (withTitle ? 100 : 0);
       const attempt = async (repeatPenalty) => {
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), timeout);
@@ -414,7 +471,7 @@ export function createOllamaTranslationProvider({ fetch = globalThis.fetch, endp
               redirect: 'error',
               headers: { 'content-type': 'application/json' },
               signal: controller.signal,
-              body: JSON.stringify({ model, prompt, stream: false, think: false, format: schema, options: { temperature: 0.2, repeat_penalty: repeatPenalty, num_predict: numPredict } })
+              body: JSON.stringify({ model, prompt, stream: false, think: false, format: schema, options: { temperature: 0.2, repeat_penalty: repeatPenalty, num_predict: numPredict, num_ctx: NUM_CTX } })
             });
           } catch {
             fail(controller.signal.aborted ? 'Ollama translation timed out' : 'Ollama translation request failed');
@@ -423,7 +480,7 @@ export function createOllamaTranslationProvider({ fetch = globalThis.fetch, endp
             fail('Ollama translation request was unsuccessful');
           }
           try {
-            const parsed = parseTranslationResponse(await readResponseBody(response, controller.signal));
+            const parsed = parseTranslationResponse(await readResponseBody(response, controller.signal), { withTitle });
             if (corruptParagraphs(parsed.paragraphs, splitSource(input.originalChinese))) fail('Ollama translation response is invalid');
             return { ...parsed, model };
           } catch (error) {
@@ -450,8 +507,9 @@ export function createOllamaTranslationProvider({ fetch = globalThis.fetch, endp
       // The pinned count makes the model pad the end with empty strings when it runs out; a blank run at the tail is
       // translated again on its own (once), a blank anywhere else means the answer cannot be trusted.
       if (!repairTail || firstEmpty === 0 || result.paragraphs.slice(firstEmpty).some((paragraph) => paragraph !== '')) fail('Ollama translation response is invalid');
+      const { chapterTitle: _title, ...tailInput } = input;
       const tail = await this.translate({
-        ...input,
+        ...tailInput,
         originalChinese: splitSource(input.originalChinese).slice(firstEmpty).join('\n\n'),
         storyContext: result.paragraphs.slice(Math.max(0, firstEmpty - MAX_CONTEXT_ITEMS), firstEmpty)
       }, { repairTail: false });
