@@ -165,6 +165,7 @@ export async function createApp({ databasePath, exportRoot = join(dirname(databa
     if (!closing) learnTimer = setTimeout(learnSlice, learned ? busyMs : idleMs).unref();
   };
   learnTimer = setTimeout(learnSlice, idleMs).unref();
+  let runningBackup = null;
   const router = createRouter({
     libraryService: createLibraryService(repositories, sourceImportService),
     translationService,
@@ -179,12 +180,13 @@ export async function createApp({ databasePath, exportRoot = join(dirname(databa
     sourceResolutionService,
     chapterSearch,
     // Backups sit beside the data folder, never inside it, so a backup cannot contain earlier backups.
-    createBackup: () => backupLocalData({
+    // A second request while one runs (two tabs, a double click) shares it; the backup lock would otherwise refuse it.
+    createBackup: () => runningBackup ??= backupLocalData({
       dataDirectory: dirname(databasePath),
       databaseFile: basename(databasePath),
       database,
       backupDirectory: join(`${dirname(databasePath)}-backups`, clock().toISOString().replaceAll(':', '-'))
-    }),
+    }).finally(() => { runningBackup = null; }),
     metadataService: createMetadataService({ repositories, adapterRegistry, provider: translationProvider, readProfile: (novelId) => readTranslationProfile(database, novelId), clock }),
     epubBuilder,
     epubImportService: createEpubImportService({ database, repositories, clock }),

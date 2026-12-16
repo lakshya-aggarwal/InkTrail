@@ -1,4 +1,4 @@
-import archiver from 'archiver';
+import { ZipArchive } from 'archiver';
 import { createWriteStream } from 'node:fs';
 import { ConflictError, ValidationError } from '../domain/errors.js';
 import { canonicalizeChapterTarget } from '../jobs/job-repository.js';
@@ -68,7 +68,7 @@ export function validateExportSnapshot(snapshot) {
 export async function writeEpubArchive({ temporaryFile, snapshot }) {
   await new Promise((resolve, reject) => {
     const output = createWriteStream(temporaryFile, { flags: 'wx' });
-    const archive = archiver('zip', { zlib: { level: 9 } });
+    const archive = new ZipArchive({ zlib: { level: 9 } });
     const rejectOnce = (error) => reject(error);
     output.once('close', resolve);
     output.once('error', rejectOnce);

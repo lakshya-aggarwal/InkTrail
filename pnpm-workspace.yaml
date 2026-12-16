@@ -1,2 +1,5 @@
 allowBuilds:
   core-js: false
+overrides:
+  # readdir-glob (under archiver) still asks for minimatch 10, which has open advisories fixed only in 11.0.8.
+  'readdir-glob>minimatch': ^11.0.8
