@@ -110,15 +110,30 @@
           </form>
           <div hidden id="source-update"><button id="check-updates" type="button">Check for new chapters</button><p id="source-update-status" role="status"></p></div>
         </section>
+        <section aria-labelledby="translation-settings-title" hidden id="translation-settings">
+          <h2 id="translation-settings-title">Translation</h2>
+          <form id="translation-settings-form" novalidate>
+            <label for="novel-model">Model for this novel</label>
+            <select id="novel-model" name="model"><option value="">Loading local models</option></select>
+            <label for="style-notes">Style notes</label>
+            <textarea aria-describedby="style-notes-help" id="style-notes" maxlength="8000" name="styleNotes" rows="10"></textarea>
+            <p id="style-notes-help">Added to every chapter's prompt after the built-in rules, for things like realm names, honorifics and words to keep. Chapters already in English keep their translation.</p>
+            <button type="submit">Save translation settings</button>
+            <p id="translation-settings-status" role="status"></p>
+          </form>
+        </section>
         <section aria-labelledby="learned-names-title" hidden id="learned-names">
           <h2 id="learned-names-title">Names to review</h2>
           <p class="learned-names-help">Names found in newly translated chapters. Approve one to keep its English the same in every later chapter.</p>
           <button hidden id="approve-consistent" type="button"></button>
           <ul id="learned-names-list"></ul>
+          <button hidden id="show-more-names" type="button"></button>
           <p id="learned-names-status" role="status"></p>
         </section>
         <section aria-label="Translation workspace" hidden id="translation-workspace">
-          <div class="workspace-heading"><p class="eyebrow">Workspace</p><h2 id="workspace-title">Continue this novel</h2></div>
+          <details id="chapter-ranges">
+          <summary><span id="workspace-title">Chapter ranges, EPUB and sources</span><span id="chapter-ranges-state"></span></summary>
+          <p id="chapter-ranges-help">Translate a range of chapters ahead of reading, make an EPUB, and manage where chapters come from.</p>
           <form id="workspace-form" novalidate>
             <fieldset>
               <legend>Chapter range</legend>
@@ -202,6 +217,7 @@
               <p id="source-chapter-url-help">Paste a supported iQiyi or Kujiang chapter link, or a book link to import the matching source chapter number.</p>
             </form>
             <p id="source-chapter-import-status" role="status"></p>
+          </details>
           </details>
           </details>
         </section>

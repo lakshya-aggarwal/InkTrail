@@ -1,4 +1,5 @@
 import { ConflictError } from '../domain/errors.js';
+import { readTranslationProfile } from '../translation/chunking.js';
 
 const CHARACTER_FIELDS = ['name', 'cultivationLevel', 'sectAffiliation', 'relationshipToProtagonist'];
 const CJK = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u;
@@ -113,14 +114,15 @@ export function createNovelContextService({ database, repositories, provider, cl
     const known = memory && memory.chapter_number < chapterNumber ? JSON.parse(memory.memory_json) : priorFacts?.characters ?? [];
     const previous = priorFacts ? { characters: charactersInChapter(known, evidence), location: priorFacts.location } : null;
 
-    let context = validateNovelContext(await provider.buildNovelContext(evidence, previous));
+    const model = readTranslationProfile(database, novelId).model;
+    let context = validateNovelContext(await provider.buildNovelContext(evidence, previous, { model }));
     const fields = contextCjkFields(context);
-    if (fields.length > 0) context = applyContextTranslations(context, await provider.translateNovelContextFields(fields));
+    if (fields.length > 0) context = applyContextTranslations(context, await provider.translateNovelContextFields(fields, { model }));
 
     const now = clock().toISOString();
     database.exec('begin immediate');
     try {
-      saveContext.run(chapter.id, chapter.translationRevisionId, JSON.stringify(context), prior?.chapter_number ?? null, `${provider.provider}/${provider.model}`, now);
+      saveContext.run(chapter.id, chapter.translationRevisionId, JSON.stringify(context), prior?.chapter_number ?? null, `${provider.provider}/${model ?? provider.model}`, now);
       if (!memory || memory.chapter_number < chapterNumber) {
         saveMemory.run(novelId, chapterNumber, JSON.stringify(mergeCharacterMemory(known, context.characters)), now);
       }

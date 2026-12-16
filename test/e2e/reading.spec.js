@@ -220,3 +220,37 @@ test('novel context lists who is in the chapter and carries on from the nearest 
   await expect(page.locator('#context-details')).toBeHidden();
   await expect(page.locator('#context-status')).toHaveText('');
 });
+
+test('a novel keeps its own model and style notes, and chapters opened after are translated with them', async ({ page }, testInfo) => {
+  const novelId = await seedSourced(page.request, 'Own model', bookChapters(testInfo, 10, [1]));
+  await page.goto(`/?novel=${novelId}&chapter=1&view=settings`);
+  const section = page.getByRole('region', { name: 'Translation' });
+  await expect(section.getByLabel('Model for this novel')).toHaveValue('');
+  await expect(section.getByLabel('Model for this novel').locator('option').first()).toHaveText('Default (fixture-model)');
+  await expect(page.locator('#chapter-ranges')).not.toHaveAttribute('open');
+
+  await section.getByLabel('Model for this novel').selectOption('fixture-large');
+  await section.getByLabel('Style notes').fill('  Keep 神 as God.  ');
+  await section.getByRole('button', { name: 'Save translation settings' }).click();
+  await expect(page.locator('#translation-settings-status')).toHaveText('Saved. Chapters translated from now on use these settings.');
+  await page.screenshot({ path: testInfo.outputPath('translation-settings.png'), fullPage: true });
+
+  await page.reload();
+  await expect(section.getByLabel('Model for this novel')).toHaveValue('fixture-large');
+  await expect(section.getByLabel('Style notes')).toHaveValue('Keep 神 as God.');
+
+  await page.locator('#chapter-ranges > summary').click();
+  await expect(page.getByLabel('Ollama model')).toHaveValue('fixture-large');
+
+  // Another novel opened in the same page starts from the default, not the last novel's model.
+  const otherId = await seedSourced(page.request, 'Default model', bookChapters(testInfo, 11, [1]));
+  await page.reload();
+  await page.locator(`#library [data-novel-id="${otherId}"]`).click();
+  await page.locator('#open-settings').click();
+  await expect(section.getByLabel('Model for this novel')).toHaveValue('');
+  await page.locator('#chapter-ranges > summary').click();
+  await expect(page.getByLabel('Ollama model')).toHaveValue('fixture-model');
+
+  await page.locator(`#library [data-novel-id="${novelId}"]`).click();
+  await expect(page.locator('#chapter-info')).toHaveText('Translated with fixture-large. Chinese source');
+});

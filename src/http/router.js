@@ -260,7 +260,7 @@ async function writeDownload(response, download, exportId) {
   });
 }
 
-export function createRouter({ libraryService, translationService, feedbackVerificationService, novelContextService, jobService, linkService, readingTranslator, nameLearningService, sourceCatalogService, sourceResolutionService, metadataService, epubBuilder, epubImportService, chapterSearch, repositories, createBackup }) {
+export function createRouter({ libraryService, translationService, feedbackVerificationService, novelContextService, translationSettings, jobService, linkService, readingTranslator, nameLearningService, sourceCatalogService, sourceResolutionService, metadataService, epubBuilder, epubImportService, chapterSearch, repositories, createBackup }) {
   return async function router(request, response) {
     const { method } = request;
     const { pathname, searchParams } = new URL(request.url ?? '/', 'http://localhost');
@@ -737,6 +737,16 @@ export function createRouter({ libraryService, translationService, feedbackVerif
           ? novelContextService.getContext({ novelId, chapterNumber })
           : novelContextService.startContext({ novelId, chapterNumber }));
       });
+      return;
+    }
+
+    const translationSettingsMatch = /^\/api\/v1\/novels\/([^/]+)\/translation-settings$/.exec(pathname);
+    if ((method === 'GET' || method === 'PATCH') && translationSettingsMatch) {
+      const novelId = decodePathParameter(response, translationSettingsMatch[1]);
+      if (novelId === undefined) return;
+      await handle(response, novelId, async () => writeJson(response, 200, method === 'GET'
+        ? translationSettings.get(novelId)
+        : translationSettings.update(novelId, await readObject(request))));
       return;
     }
 

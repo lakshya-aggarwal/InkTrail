@@ -24,6 +24,7 @@ const feedbackStatus = document.querySelector('#feedback-status');
 const readerStatus = document.querySelector('#reader-status');
 const workspace = document.querySelector('#translation-workspace');
 const workspaceTitle = document.querySelector('#workspace-title');
+const chapterRanges = document.querySelector('#chapter-ranges');
 const workspaceForm = document.querySelector('#workspace-form');
 const workspaceFrom = document.querySelector('#workspace-from');
 const workspaceTo = document.querySelector('#workspace-to');
@@ -257,7 +258,9 @@ async function refreshTranslationModels(novelId, token = workspaceToken) {
     const { items, defaultModel } = await request('/api/v1/translation-models');
     if (!workspaceStillSelected(novelId, token) || refreshToken !== translationModelRefreshToken) return;
     translationModel.replaceChildren(...items.map((model) => Object.assign(document.createElement('option'), { value: model, textContent: model })));
-    translationModel.value = items.includes(defaultModel) ? defaultModel : items[0] ?? '';
+    translationModel.dataset.defaultModel = defaultModel ?? '';
+    const preferred = novelModel.dataset.saved || defaultModel;
+    translationModel.value = items.includes(preferred) ? preferred : items[0] ?? '';
     translationModel.disabled = items.length === 0;
     translationModelStatus.textContent = items.length === 0
       ? 'No local Ollama models are installed.'
@@ -270,7 +273,21 @@ async function refreshTranslationModels(novelId, token = workspaceToken) {
   }
 }
 
+// The ranges panel is closed day to day, so its title says when a job there is running or paused, and a running job
+// opens it.
+const rangeJobs = { translation: null, source: null };
+function noteRangeJob(kind, state) {
+  const started = activeStates.has(state) && !activeStates.has(rangeJobs[kind]);
+  rangeJobs[kind] = state ?? null;
+  const notes = [['translation', 'translation'], ['source', 'source import']]
+    .filter(([key]) => rangeJobs[key] === 'paused' || activeStates.has(rangeJobs[key]))
+    .map(([key, label]) => `${label} ${rangeJobs[key] === 'paused' ? 'paused' : 'running'}`);
+  document.querySelector('#chapter-ranges-state').textContent = notes.length ? ` (${notes.join(', ')})` : '';
+  if (started) chapterRanges.open = true;
+}
+
 function renderWorkspaceJob(job) {
+  noteRangeJob('translation', job?.state);
   if (!job) {
     workspaceJob.hidden = true;
     return;
@@ -313,6 +330,7 @@ function renderSourceCatalog(catalog, detail, job) {
   if (importedFromResolution && job) importResolvedSource.hidden = true;
   importSourceCatalog.disabled = complete;
   importSourceCatalog.textContent = complete ? 'Source chapters imported' : 'Import source chapters';
+  noteRangeJob('source', job?.state);
   if (!job) {
     sourceImportJob.hidden = true;
     return;
@@ -475,7 +493,11 @@ function showWorkspace(chapter, { setup = false } = {}) {
   const token = workspaceToken;
   stopWorkspacePolling();
   workspace.hidden = false;
-  workspaceTitle.textContent = setup ? 'Set up this novel' : 'Continue this novel';
+  workspaceTitle.textContent = setup ? 'Set up this novel' : 'Chapter ranges, EPUB and sources';
+  // Day-to-day reading needs none of this; a novel with no chapters yet is set up from here.
+  chapterRanges.open = setup;
+  noteRangeJob('translation', null);
+  noteRangeJob('source', null);
   workspaceForm.hidden = !chapter.hasSourceProvenance;
   sourceCatalogForm.hidden = !chapter.hasSourceProvenance;
   workspaceFrom.value = String(chapter.chapterNumber);
@@ -793,6 +815,11 @@ const learnedNamesList = document.querySelector('#learned-names-list');
 const learnedNamesStatus = document.querySelector('#learned-names-status');
 const approveConsistent = document.querySelector('#approve-consistent');
 let learnedNamesNovelId = null;
+// The first few names keep the page short; the rest are one click away.
+const LEARNED_NAMES_SHOWN = 10;
+const showMoreNames = document.querySelector('#show-more-names');
+let learnedNamesExpanded = false;
+let learnedNamesData = null;
 
 const plural = (count, word) => `${count.toLocaleString('en-US')} ${count === 1 ? word : `${word}s`}`;
 
@@ -800,7 +827,11 @@ function renderLearnedNames(data) {
   learnedNames.hidden = data.total === 0 && data.queued === 0;
   approveConsistent.hidden = data.consistentCount === 0;
   approveConsistent.textContent = `Approve ${plural(data.consistentCount, 'consistent name')}`;
-  learnedNamesList.replaceChildren(...data.items.map(learnedNameItem));
+  learnedNamesData = data;
+  const visible = learnedNamesExpanded ? data.items : data.items.slice(0, LEARNED_NAMES_SHOWN);
+  learnedNamesList.replaceChildren(...visible.map(learnedNameItem));
+  showMoreNames.hidden = visible.length === data.items.length;
+  showMoreNames.textContent = `Show ${plural(data.items.length - visible.length, 'more name')}`;
   if (data.total > data.items.length) learnedNamesStatus.textContent = `Showing ${data.items.length} of ${plural(data.total, 'name')}, the most frequent first.`;
   else learnedNamesStatus.textContent = data.total === 0 ? `Reading ${plural(data.queued, 'new chapter')} for names.` : '';
 }
@@ -819,9 +850,77 @@ async function changeLearnedNames(message, action) {
   }
 }
 
+const translationSettingsSection = document.querySelector('#translation-settings');
+const translationSettingsForm = document.querySelector('#translation-settings-form');
+const novelModel = document.querySelector('#novel-model');
+const translationSettingsStatus = document.querySelector('#translation-settings-status');
+let translationSettingsNovelId = null;
+
+// The range picker follows the novel's model, or the server default when the novel has none.
+function syncRangeModel(defaultModel) {
+  const preferred = novelModel.dataset.saved || defaultModel || translationModel.dataset.defaultModel;
+  if ([...translationModel.options].some((option) => option.value === preferred)) translationModel.value = preferred;
+}
+
+async function loadTranslationSettings(novelId, show) {
+  translationSettingsNovelId = novelId;
+  novelModel.dataset.saved = '';
+  syncRangeModel();
+  translationSettingsSection.hidden = !show;
+  translationSettingsStatus.textContent = '';
+  if (!show) return;
+  novelModel.disabled = true;
+  try {
+    const [settings, models] = await Promise.all([
+      request(`${novelPath(novelId)}/translation-settings`),
+      request('/api/v1/translation-models').catch(() => ({ items: [], defaultModel: null }))
+    ]);
+    if (translationSettingsNovelId !== novelId) return;
+    const choices = [...models.items];
+    if (settings.model && !choices.includes(settings.model)) choices.push(settings.model);
+    novelModel.replaceChildren(
+      new Option(models.defaultModel ? `Default (${models.defaultModel})` : 'Default', ''),
+      ...choices.map((model) => new Option(models.items.includes(model) ? model : `${model} (not installed)`, model))
+    );
+    novelModel.value = settings.model ?? '';
+    novelModel.dataset.saved = settings.model ?? '';
+    syncRangeModel(models.defaultModel);
+    novelModel.disabled = false;
+    translationSettingsForm.elements.styleNotes.value = settings.styleNotes;
+  } catch (error) {
+    if (translationSettingsNovelId === novelId) translationSettingsStatus.textContent = error.message;
+  }
+}
+
+translationSettingsForm.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const novelId = translationSettingsNovelId;
+  const button = translationSettingsForm.querySelector('button[type="submit"]');
+  button.disabled = true;
+  translationSettingsStatus.textContent = 'Saving.';
+  try {
+    const saved = await jsonRequest(`${novelPath(novelId)}/translation-settings`, 'PATCH', {
+      model: novelModel.value || null,
+      styleNotes: translationSettingsForm.elements.styleNotes.value
+    });
+    if (translationSettingsNovelId !== novelId) return;
+    novelModel.dataset.saved = saved.model ?? '';
+    syncRangeModel();
+    translationSettingsForm.elements.styleNotes.value = saved.styleNotes;
+    translationSettingsStatus.textContent = 'Saved. Chapters translated from now on use these settings.';
+  } catch (error) {
+    if (translationSettingsNovelId === novelId) translationSettingsStatus.textContent = error.message;
+  } finally {
+    button.disabled = false;
+  }
+});
+
+const LEARNED_RENDERINGS_SHOWN = 5;
 function learnedNameItem(item) {
   const used = item.usedRenderings.filter(({ text }) => text !== item.suggested).map(({ text, count }) => `${text} (${count})`);
-  const facts = [item.type, item.gender, `seen in ${plural(item.chapterCount, 'chapter')}`, ...(used.length ? [`translated as ${used.join(', ')}`] : [])].filter(Boolean).join(' · ');
+  // The most used spellings tell the story; a name met in hundreds of chapters can have dozens.
+  const shown = used.length > LEARNED_RENDERINGS_SHOWN ? [...used.slice(0, LEARNED_RENDERINGS_SHOWN), `and ${used.length - LEARNED_RENDERINGS_SHOWN} more`] : used;
+  const facts = [item.type, item.gender, `seen in ${plural(item.chapterCount, 'chapter')}`, ...(shown.length ? [`translated as ${shown.join(', ')}`] : [])].filter(Boolean).join(' · ');
   const input = element('input', { required: true, maxLength: 60, value: item.suggested, ariaLabel: `English for ${item.sourceTerm}` });
   const reject = element('button', { type: 'button', textContent: 'Reject', ariaLabel: `Reject ${item.sourceTerm}` });
   // The buttons wrap together, so on a narrow screen they sit side by side under the input.
@@ -840,8 +939,16 @@ approveConsistent.addEventListener('click', () => {
   void changeLearnedNames('Approving...', (path) => request(`${path}/approve-consistent`, { method: 'POST' }));
 });
 
+showMoreNames.addEventListener('click', () => {
+  learnedNamesExpanded = true;
+  renderLearnedNames(learnedNamesData);
+  // The button is gone now, so focus moves to the first name it revealed.
+  learnedNamesList.children[LEARNED_NAMES_SHOWN]?.querySelector('input')?.focus();
+});
+
 function loadLearnedNames(novelId) {
   learnedNamesNovelId = novelId;
+  learnedNamesExpanded = false;
   learnedNames.hidden = true;
   learnedNamesList.replaceChildren();
   return changeLearnedNames('', (path) => request(path));
@@ -1846,9 +1953,11 @@ async function openSettings(novelId, chapterNumber, { push = false } = {}) {
   try {
     currentChapter = await request(`${novelPath(novelId)}/chapters/${chapterNumber}`);
     showWorkspace(currentChapter);
+    void loadTranslationSettings(novelId, currentChapter.needsTranslation);
   } catch (error) {
     // A novel with no chapters yet is set up from its source.
     currentChapter = null;
+    void loadTranslationSettings(novelId, true);
     showWorkspace({ novelId, chapterNumber, hasSourceProvenance: false, nextChapterNumber: null }, { setup: true });
     if (error.message !== 'chapter not found') setWorkspaceStatus(error.message, { error: true });
   }

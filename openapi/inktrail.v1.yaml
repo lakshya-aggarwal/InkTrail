@@ -834,6 +834,50 @@ paths:
           $ref: '#/components/responses/NotFound'
         '409':
           $ref: '#/components/responses/Conflict'
+  /api/v1/novels/{novelId}/translation-settings:
+    parameters:
+      - $ref: '#/components/parameters/NovelId'
+    get:
+      operationId: getTranslationSettings
+      summary: Read the model and style notes a novel is translated with
+      responses:
+        '200':
+          description: Translation settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TranslationSettings'
+        '404':
+          $ref: '#/components/responses/NotFound'
+    patch:
+      operationId: updateTranslationSettings
+      summary: Change the model and style notes a novel is translated with
+      description: >-
+        A field left out keeps its value. The model applies to chapters translated without one named (opening a
+        chapter, read-ahead); a queued range names its own. Style notes join every chapter's prompt; chapters already in
+        English keep their translation.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              properties:
+                model: { type: string, nullable: true, maxLength: 255, description: 'An Ollama model name, or null for the server default.' }
+                styleNotes: { type: string, maxLength: 8000 }
+      responses:
+        '200':
+          description: Saved translation settings
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TranslationSettings'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
   /api/v1/novels/{novelId}/verified-memory:
     parameters:
       - $ref: '#/components/parameters/NovelId'
@@ -2105,6 +2149,12 @@ components:
         createdAt:
           type: string
           format: date-time
+    TranslationSettings:
+      type: object
+      required: [model, styleNotes]
+      properties:
+        model: { type: string, nullable: true, description: "null means the server's default model." }
+        styleNotes: { type: string }
     ChapterContextState:
       type: object
       required: [status]

@@ -8,6 +8,7 @@ import { migrate } from '../../src/db/migrate.js';
 import { ConflictError } from '../../src/domain/errors.js';
 import { createNovelRepository } from '../../src/novels/novel-repository.js';
 import { buildNovelContextPrompt } from '../../src/translation/ollama-translation-provider.js';
+import { createTranslationSettings } from '../../src/translation/translation-settings.js';
 
 const hero = { name: 'Ye Wuque', cultivationLevel: 'Saint', sectAffiliation: '', relationshipToProtagonist: 'Protagonist' };
 const elder = { name: 'Elder Mo', cultivationLevel: 'True God', sectAffiliation: 'Sky Sect', relationshipToProtagonist: 'Enemy' };
@@ -30,8 +31,8 @@ function setup(answers, options = {}) {
   const provider = {
     provider: 'p',
     model: 'm',
-    async buildNovelContext(chapter, previous) {
-      calls.push({ chapter, previous });
+    async buildNovelContext(chapter, previous, options) {
+      calls.push({ chapter, previous, model: options?.model });
       const answer = answers.shift();
       if (answer instanceof Error) throw answer;
       return answer;
@@ -59,7 +60,11 @@ test('each chapter carries the context before it, with only the characters it na
   assert.deepEqual(calls[0].chapter.paragraphs, [{ source: '叶无缺走了。', translation: 'Ye Wuque met Elder Mo.' }]);
   assert.deepEqual(first, { status: 'ready', priorChapterNumber: null, context: { characters: [hero, { ...elder, sectAffiliation: 'Azure Sect' }], location: 'Sky City' } });
 
+  assert.equal(calls[0].model, undefined, 'no saved model leaves the default');
+  createTranslationSettings(database).update(novel.id, { model: 'novel-model' });
   const second = await built(2);
+  assert.equal(calls[1].model, 'novel-model', 'the novel\'s saved model builds its context');
+  assert.equal(database.prepare('select generator from chapter_contexts order by prior_chapter_number desc limit 1').get().generator, 'p/novel-model');
   // Elder Mo is not in chapter 2, so only Ye Wuque's earlier facts are sent with it.
   assert.deepEqual(calls[1].previous, { characters: [hero], location: 'Sky City' });
   assert.equal(second.priorChapterNumber, 1);

@@ -133,7 +133,19 @@ async function installWorkspaceActionSettlementObserver(page) {
 }
 
 // Resolution, trusted identities and manual catalogs sit under a closed "Advanced source tools" section.
+// Ranges, EPUB export and source tools sit in a closed panel below the everyday settings.
+async function showChapterRanges(page) {
+  const ranges = page.locator('#chapter-ranges');
+  await expect(page.locator('#translation-workspace')).toBeVisible();
+  // A job that starts running opens the panel by itself, so a click can race it: retry until it stays open.
+  await expect(async () => {
+    if (await ranges.getAttribute('open') === null) await ranges.locator(':scope > summary').click();
+    await expect(ranges).toHaveAttribute('open', '', { timeout: 500 });
+  }).toPass();
+}
+
 async function showAdvancedSources(page) {
+  await showChapterRanges(page);
   const tools = page.locator('#advanced-sources');
   if (await tools.getAttribute('open') === null) await tools.locator(':scope > summary').click();
 }
@@ -883,6 +895,9 @@ test('workspace pauses and resumes a durable translation', async ({ page }, test
   await expect(page.getByRole('button', { name: 'Resume translation' })).toBeVisible();
 
   await page.reload();
+  // A paused job keeps the panel closed and says so in its title.
+  await expect(page.locator('#chapter-ranges > summary')).toHaveText('Chapter ranges, EPUB and sources (translation paused)');
+  await showChapterRanges(page);
   await expect(page.getByRole('button', { name: 'Resume translation' })).toBeVisible();
   await page.getByRole('button', { name: 'Resume translation' }).click();
   await expect(page.locator('#workspace-job-status')).toHaveText(/Translation is (queued|running|completed) after \d+ attempts?\./);

@@ -21,12 +21,17 @@ main { display: grid; gap: 2rem; grid-template-columns: minmax(15rem, 18rem) min
 .link-help, .link-status { color: var(--muted-ink); font-family: system-ui, sans-serif; font-size: 0.85rem; margin: 0.5rem 0 0; }
 .link-status:empty { display: none; }
 #empty-novel, #advanced-sources { margin-top: 1rem; }
+#chapter-ranges > summary { color: var(--moss-dark); cursor: pointer; font-family: system-ui, sans-serif; font-size: 1.1rem; font-weight: 700; }
 #empty-novel summary, #advanced-sources > summary { color: var(--moss-dark); cursor: pointer; font-family: system-ui, sans-serif; font-weight: 700; }
 #novel-sources { border-top: 1px solid var(--rule); margin-top: 1.5rem; padding-top: 1rem; }
 #novel-sources h2 { font-size: 1.25rem; line-height: 1.25; margin: 0; }
 #novel-sources .link-form { margin-top: 0.75rem; }
-#learned-names { border-top: 1px solid var(--rule); margin-top: 1.5rem; padding-top: 1rem; }
-#learned-names h2 { font-size: 1.25rem; line-height: 1.25; margin: 0; }
+#learned-names, #translation-settings { border-top: 1px solid var(--rule); margin-top: 1.5rem; padding-top: 1rem; }
+#learned-names h2, #translation-settings h2 { font-size: 1.25rem; line-height: 1.25; margin: 0; }
+#translation-settings-form { margin-top: 0.75rem; }
+#translation-settings-form select { margin-bottom: 1rem; }
+#translation-settings-form textarea { background: var(--field); border: 1px solid var(--rule); color: var(--ink); display: block; font-size: 0.95rem; line-height: 1.5; padding: 0.5rem 0.75rem; resize: vertical; width: 100%; }
+#style-notes-help, #translation-settings-status, #chapter-ranges-help { color: var(--muted-ink); font-family: system-ui, sans-serif; font-size: 0.9rem; }
 .learned-names-help, #learned-names-status, .learned-name-facts { color: var(--muted-ink); font-family: system-ui, sans-serif; font-size: 0.9rem; }
 #learned-names-list { list-style: none; margin: 0.75rem 0 0; padding: 0; }
 #learned-names-list li { border-top: 1px solid var(--rule); padding: 0.75rem 0; }
@@ -52,9 +57,6 @@ input, select { background: var(--field); border: 1px solid var(--rule); color: 
 .chapter-navigation button { min-width: 8rem; }
 .chapter-navigation .chapter-jump { flex: 0 1 18rem; font-family: system-ui, sans-serif; font-size: 0.95rem; min-width: 0; width: auto; }
 #translation-workspace { border-bottom: 1px solid var(--rule); border-top: 1px solid var(--rule); margin: 1.5rem 0 2.5rem; padding: 1.25rem 0; }
-.workspace-heading { display: flex; gap: 0.75rem; align-items: baseline; }
-.workspace-heading h2, .workspace-heading p { margin: 0; }
-.workspace-heading h2 { font-size: 1.1rem; line-height: 1.25; }
 #workspace-form { display: grid; gap: 0.75rem; margin-top: 1rem; }
 #workspace-form[hidden], #source-catalog-form[hidden] { display: none; }
 #workspace-form fieldset { border: 0; display: grid; gap: 0.5rem; grid-template-columns: max-content minmax(4.5rem, 6rem) max-content minmax(4.5rem, 6rem); margin: 0; padding: 0; align-items: center; justify-content: start; }

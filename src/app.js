@@ -5,6 +5,7 @@ import { createChapterRepository } from './chapters/chapter-repository.js';
 import { openDatabase } from './db/database.js';
 import { migrate } from './db/migrate.js';
 import { createNovelContextService } from './context/novel-context-service.js';
+import { createTranslationSettings } from './translation/translation-settings.js';
 import { createFeedbackVerificationService } from './feedback/feedback-verification-service.js';
 import { createEpubBuilder, writeEpubArchive } from './epub/epub-builder.js';
 import { createExportRepository } from './epub/export-repository.js';
@@ -169,6 +170,7 @@ export async function createApp({ databasePath, exportRoot = join(dirname(databa
     translationService,
     feedbackVerificationService,
     novelContextService,
+    translationSettings: createTranslationSettings(database, clock),
     jobService,
     linkService,
     readingTranslator,

@@ -39,6 +39,8 @@ export function createTranslationService({ database, repositories, provider, qua
     const chapter = repositories.chapters.getSourcedChapter(novelId, chapterNumber);
     const storyStart = previousEnding(novelId, chapterNumber);
     const profile = readTranslationProfile(database, novelId);
+    // A model picked for this novel in settings, unless the caller (a queued range) chose one.
+    model_ ??= typeof profile.model === 'string' ? profile.model : undefined;
     const femaleTerms = new Set(profile.femaleTerms ?? []);
     const maleTerms = new Set(profile.maleTerms ?? []);
     const genderOf = (term) => (femaleTerms.has(term) ? 'female' : maleTerms.has(term) ? 'male' : null);

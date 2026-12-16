@@ -176,6 +176,7 @@ export function createNameLearningService({ database, repositories, provider, cl
         ...repositories.memory.listVerifiedMemoryEntries(novelId).map((entry) => entry.sourceTerm),
         ...repositories.learnedNames.decidedTerms(novelId)
       ]);
+      const { model } = readTranslationProfile(database, novelId);
       const names = [];
       let offset = 0;
       for (const chunk of chunkSegments(sources, DEFAULT_CHUNK_SEGMENTS)) {
@@ -184,7 +185,7 @@ export function createNameLearningService({ database, repositories, provider, cl
         offset += chunk.length;
         let items;
         try {
-          items = await provider.learnNames(pairs, { known: [...known] });
+          items = await provider.learnNames(pairs, { model, known: [...known] });
         } catch (error) {
           if (error instanceof TranslationProviderError && TRANSIENT_FAILURE.test(error.message)) throw error;
           items = [];

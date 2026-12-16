@@ -120,6 +120,19 @@
       ] } }]
     },
     {
+      "name": "Save translation settings",
+      "request": {
+        "method": "PATCH",
+        "header": [{ "key": "content-type", "value": "application/json" }],
+        "body": { "mode": "raw", "raw": "{\n  \"model\": null,\n  \"styleNotes\": \"Translate 神 as God.\"\n}" },
+        "url": "{{baseUrl}}/api/v1/novels/{{linkedNovelId}}/translation-settings"
+      },
+      "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [
+        "pm.test('saves the settings', () => pm.response.to.have.status(200));",
+        "pm.test('keeps the default model and the notes', () => pm.expect(pm.response.json()).to.eql({ model: null, styleNotes: 'Translate 神 as God.' }));"
+      ] } }]
+    },
+    {
       "name": "Build chapter context",
       "request": { "method": "POST", "url": "{{baseUrl}}/api/v1/novels/{{linkedNovelId}}/chapters/2/context" },
       "event": [{ "listen": "test", "script": { "type": "text/javascript", "exec": [

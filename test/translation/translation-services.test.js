@@ -10,6 +10,7 @@ import { createNovelRepository } from '../../src/novels/novel-repository.js';
 import { createSourceRepository } from '../../src/sources/source-repository.js';
 import { createQualityFindingRepository } from '../../src/translation/quality-finding-repository.js';
 import { createTranslationService } from '../../src/translation/translation-service.js';
+import { createTranslationSettings } from '../../src/translation/translation-settings.js';
 
 function fixture() {
   const database = openDatabase({ databasePath: ':memory:' });
@@ -157,6 +158,23 @@ test('records the model captured by a durable translation request', async (t) =>
 
   assert.equal(result.revision.model, 'qwen3:8b');
   assert.equal(repositories.chapters.listTranslationRevisions(chapter.id).at(-1).model, 'qwen3:8b');
+});
+
+test('a chapter is translated with the model saved for its novel unless the request names one', async (t) => {
+  const { database, repositories } = fixture();
+  t.after(() => database.close());
+  const novel = repositories.novels.createNovel({ title: 'Saved model' });
+  seededChapter(repositories, novel, 1);
+  seededChapter(repositories, novel, 2);
+  createTranslationSettings(database).update(novel.id, { model: 'qwen2.5:72b' });
+  const translate = createTranslationService({
+    database,
+    repositories,
+    provider: { provider: 'ollama', model: 'qwen3:30b', async translate({ model }) { return { paragraphs: ['English.'], model }; } }
+  });
+
+  assert.equal((await translate.translateChapter({ novelId: novel.id, chapterNumber: 1 })).revision.model, 'qwen2.5:72b');
+  assert.equal((await translate.translateChapter({ novelId: novel.id, chapterNumber: 2, model: 'qwen3:8b' })).revision.model, 'qwen3:8b');
 });
 
 test('skips a claim-bound translation when a direct translation already completed its checkpoint', async (t) => {

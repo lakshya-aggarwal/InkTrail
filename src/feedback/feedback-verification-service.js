@@ -116,7 +116,7 @@ export function createFeedbackVerificationService({ database, repositories, prov
       inFlight += 1;
       let verification;
       try {
-        verification = await provider.verifyFeedback(chapter, { feedback: text, picked });
+        verification = await provider.verifyFeedback(chapter, { feedback: text, picked }, { model: readTranslationProfile(database, novelId).model });
       } finally {
         inFlight -= 1;
       }
